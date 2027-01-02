@@ -49,6 +49,6 @@ int main() {
     if (parseThrows("2026-01-01T00:-1:00Z") != 1) { return 24; }
     if (parseThrows("+026-01-01T00:00:00Z") != 1) { return 25; }
     if (parseThrows("-026-01-01T00:00:00Z") != 1) { return 26; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

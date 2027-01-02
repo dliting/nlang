@@ -24,7 +24,9 @@ the old shape-inference predicate computed post hoc.
 #include "NcuLoader.h"
 #include "NcuLinker.h"
 #include "VmExecutor.h"
+#ifndef Q_MOC_RUN
 #include <filesystem>
+#endif
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -320,7 +322,7 @@ void TestArrayProperty::genericCastAfterHostCompile()
         "    public virtual int legs() { return 4; }\n"
         "}\n"
         "class Dog : Animal {\n"
-        "    public int legs() { return 2; }\n"
+        "    public override int legs() { return 2; }\n"
         "}\n"
         "class Caster<T> {\n"
         "    public T f;\n"

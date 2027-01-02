@@ -9,10 +9,10 @@ public interface Pred<T> {
     bool test(T v);
 }
 public class EvenPred implements Pred<int> {
-    bool test(int v) { return v % 2 == 0; }
+    override bool test(int v) { return v % 2 == 0; }
 }
 public class StrPred implements Pred<string> {
-    bool test(string v) { return v == "x"; }
+    override bool test(string v) { return v == "x"; }
 }
 public Pred<int> mkEven() { return EvenPred(); }
 public Pred<string> mkStr() { return StrPred(); }

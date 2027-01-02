@@ -11,8 +11,8 @@ class Box<X> implements Wrapper<X>
 {
     X m_v;
     public Box(X v) { m_v = v; }
-    public X unwrap() { return m_v; }
-    public void fill(X v) { m_v = v; }
+    public override X unwrap() { return m_v; }
+    public override void fill(X v) { m_v = v; }
 }
 int main()
 {

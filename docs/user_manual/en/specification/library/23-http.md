@@ -102,9 +102,9 @@ int main() {
     string base = "http://127.0.0.1:" + srv.localPort().toString();
 
     HttpResponse res = http.client.get(base + "/world");
-    io.print(res.statusCode.toString() + " " + res.bodyText());
+    io.printLine(res.statusCode.toString() + " " + res.bodyText());
     HttpResponse echoed = http.client.post(base + "/echo", "round trip");
-    io.print(echoed.bodyText());
+    io.printLine(echoed.bodyText());
     srv.close();
     if (res.statusCode == 200 && echoed.bodyText() == "echo: round trip") {
         return 23;
@@ -190,7 +190,7 @@ fields the library fills after receiving.
 | `remove(name)` | Drops every value of `name`. |
 | `has(name)` | Whether the name is present, whatever its value. |
 | `names()` | The distinct names, each spelled as it was first written. |
-| `count()` | The number of name/value entries. |
+| `length()` | The number of name/value entries. |
 | `copy()` | An independent map — the client uses one per attempt so a redirect cannot leave a rewritten header behind. |
 
 `set` and `add` raise `HttpException` when a name or value contains
@@ -508,7 +508,7 @@ int main() {
     wg.wait();
     cli.close();
     srv.close();
-    if (Tally.fail.load() == 0) { io.print("done " + Tally.ok.load().toString()); return 23; }
+    if (Tally.fail.load() == 0) { io.printLine("done " + Tally.ok.load().toString()); return 23; }
     return 1;
 }
 ```
@@ -552,7 +552,7 @@ and the server side of the same feature is `HttpResponse.compressBody`
 | `http.client.get(url, timeoutMs = 0)` | `GET`, response body buffered. |
 | `http.client.post(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `POST` with `body` encoded as UTF-8. |
 | `http.client.put(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `PUT` with `body` encoded as UTF-8. |
-| `http.client.del(url, timeoutMs = 0)` | `DELETE` — the free function is named `del` because `delete` is a keyword. |
+| `http.client.del(url, timeoutMs = 0)` | `DELETE` — the free-function row spells the verb `del`, uniform with the get/post/put rows (no reserved word stands behind the spelling). |
 | `http.client.request(req, timeoutMs = 0)` | Any request, buffered. |
 | `http.client.defaultClient()` | The shared client the others use, created on first call. Configure it through this handle (`defaultHeaders`, the timeouts, `maxRedirects`, `maxConnsPerHost`), or assign your own client to `HttpClient.shared`. |
 

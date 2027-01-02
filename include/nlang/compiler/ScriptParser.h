@@ -90,6 +90,12 @@ public:
 	*/
 	static bool ParseFragment(const std::string &spanText,
 		const ScriptLocation &spanStart,
+		std::vector<SnExpression*> &outArgs,
+		bool forceComparison = true);
+	//Interpolation/direct-init rescue: same fragment parse without the
+	//forced comparison reading, so generic call spellings survive.
+	static bool ParseExpressionFragment(const std::string &spanText,
+		const ScriptLocation &spanStart,
 		std::vector<SnExpression*> &outArgs);
 private:
 	BuildEnvironment &m_Env;

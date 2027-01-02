@@ -12,10 +12,10 @@ int main() {
     a[1] = "yo";
     l.add(a);
     string[] s = l.get(0);           // assignment from the element
-    io.print(s[0]);                  // hi
-    io.print(l[0][1]);               // yo — sugar chain read
+    io.printLine(s[0]);                  // hi
+    io.printLine(l[0][1]);               // yo — sugar chain read
     l[0][1] = "zz";                  // sugar chain store
-    io.print(l.get(0)[1]);           // zz — get()+subscript read
-    io.print(s.toString());          // ["hi", "zz"] — local array toString
+    io.printLine(l.get(0)[1]);           // zz — get()+subscript read
+    io.printLine(s.toString());          // ["hi", "zz"] — local array toString
     return s.length();                 // 2
 }

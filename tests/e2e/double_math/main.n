@@ -4,7 +4,7 @@ import io;
 import math;
 int main() {
     double root = math.sqrt(2.0);
-    io.print(root);
+    io.printLine(root);
     long low = math.floor(2.7);
     assert(low == 2);
     long up = math.ceil(2.1);

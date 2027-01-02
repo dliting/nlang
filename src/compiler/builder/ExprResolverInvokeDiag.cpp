@@ -265,7 +265,7 @@ bool ExprResolveAccessor::MaybeLogNonGenericSpelledTarget(
 void ExprResolveAccessor::LogInvokeFailure(SnInvokeExpr &invoke,
 	FindFuncResult res, SnFunction *pCallee, bool bNameMatchedImported,
 	const std::vector<SnFunction*> &candidates,
-	bool bAmbiguityAlreadyLogged)
+	bool bAmbiguityAlreadyLogged, const std::string &modulePath)
 {
 	NLANG_ASSERT((res == FFR_Incompatible || res == FFR_FuncNameNotFound)
 		&& "failure logging takes failure results only");
@@ -278,6 +278,12 @@ void ExprResolveAccessor::LogInvokeFailure(SnInvokeExpr &invoke,
 	}
 
 	NLANG_ASSERT(res == FFR_FuncNameNotFound);
+	//v0.16.30: compile-time named retirement — a deleted stdlib name
+	//reports its replacement instead of the generic text (import-state
+	//independent; invoke shape only — io_func_chain_retired pins the
+	//chain boundary). The arms live in ExprResolverRetiredDiag.cpp.
+	if (MaybeLogRetiredNameMiss(invoke, modulePath))
+		return;
 	m_Env.Log(CLL_Error, invoke.Location(),
 		"The function \"%s\" does not exist or is not accessible.",
 		invoke.CalleeName().c_str());
@@ -359,11 +365,11 @@ bool ExprResolveAccessor::CanImplicitlyBind(const SnField &argType,
 
 //One argument's mismatch note. Against a string formal the binder admits the
 //whole §4.4 implicit-conversion set — scalar primitives, enumerations, arrays,
-//class values, function values — so what reaches here is a struct, an interface
-//value or an Object, and only an Object has a toString: a shared "call
-//.toString()" hint would send the other two hunting for a member they do not
-//have. Every kind therefore gets the escape that exists for it, and every other
-//formal reports the actual vs expected type.
+//class values, function values, struct values — so what reaches here is an
+//interface value or an Object, and only an Object has a toString: a shared
+//"call .toString()" hint would send an interface value hunting for a member it
+//does not have. Every kind therefore gets the escape that exists for it, and
+//every other formal reports the actual vs expected type.
 void ExprResolveAccessor::LogArgumentTypeMismatch(SnExpression &arg,
 	const SnField &argType, const SnField &formalType,
 	const std::string &callee, int paramIdx)
@@ -371,10 +377,7 @@ void ExprResolveAccessor::LogArgumentTypeMismatch(SnExpression &arg,
 	if (formalType.Kind() == NK_String)
 	{
 		const char *pEscape = nullptr;
-		if (argType.Kind() == NK_StructDecl)
-			pEscape = "a struct has no toString: format its fields into a "
-				"string.";
-		else if (argType.Kind() == NK_InterfaceDecl)
+		if (argType.Kind() == NK_InterfaceDecl)
 			pEscape = "an interface value has no members beyond its own "
 				"declaration: pass a string it returns.";
 		else if (argType.Kind() == NK_ClassDecl && argType.Name() == "Object")

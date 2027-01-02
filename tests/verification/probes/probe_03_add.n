@@ -5,6 +5,6 @@ int next(int x)
 }
 int main()
 {
-    io.print(next(2147483647));
+    io.printLine(next(2147483647));
     return 0;
 }

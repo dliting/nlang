@@ -2,6 +2,7 @@
 #include "BytecodeOps.h"
 #include <cstddef>
 #include <cstdint>
+#include <cstring>  //std::memcpy (EmitFloat/EmitDouble bit copies)
 #include <string>
 #include <vector>
 

@@ -307,13 +307,13 @@ void test_io_print_accepts_primitives()
         "    int n = 7;\n"
         "    float f = 0.5;\n"
         "    int[] a = int[2];\n"
-        "    io.print(s);\n"
-        "    io.print(n);\n"
-        "    io.print(f);\n"
-        "    io.print(a);\n"
+        "    io.printLine(s);\n"
+        "    io.printLine(n);\n"
+        "    io.printLine(f);\n"
+        "    io.printLine(a);\n"
         "    return 0;\n"
         "}\n");
-    CHECK(rc == 0, "io.print should accept string/int/float/array");
+    CHECK(rc == 0, "io.printLine should accept string/int/float/array");
     PASS();
 }
 
@@ -321,54 +321,51 @@ void test_io_print_void_not_assignable()
 {
     TEST(io_print_void_not_assignable);
     BuildOutcome outcome = buildSource("io_print_void",
-        "int main() { int x = io.print(\"a\"); return x; }\n");
-    CHECK(!outcome.ok, "void io.print result must not be assignable");
+        "int main() { int x = io.printLine(\"a\"); return x; }\n");
+    CHECK(!outcome.ok, "void io.printLine result must not be assignable");
     PASS();
 }
 
-void test_io_print_rejects_nonprintable()
+void test_io_print_struct_and_rejects()
 {
-    TEST(io_print_rejects_nonprintable);
+    TEST(io_print_struct_and_rejects);
     //v0.13.6: the trio's accepted set is §4.4's implicit →string set, so a
     //class value prints through its inherited toString and an enum through
     //its member name (the e2e pkg_print_class_enum walks the same set).
     //Array values ARE printable (0.7.3 B: OP_Array_to_str) — that accept
-    //case lives in test_io_print_accepts_primitives. What stays rejected is
-    //what has no implicit path to string — struct, interface and Object,
-    //each with the escape that exists for its kind — and null, which would
-    //print "0".
+    //case lives in test_io_print_accepts_primitives. v0.14.31 adds structs
+    //(the default field rendering). What stays rejected is what has no
+    //implicit path to string — interface and Object, each with the escape
+    //that exists for its kind — and null, which would print "0".
     BuildOutcome cls = buildSource("io_print_cls",
-        "class P { public string toString() { return \"P\"; } }\n"
-        "int main() { P p = P(); io.print(p); return 0; }\n");
-    CHECK(cls.ok, "io.print(class) must compile (renders toString)");
+        "class P { public override string toString() { return \"P\"; } }\n"
+        "int main() { P p = P(); io.printLine(p); return 0; }\n");
+    CHECK(cls.ok, "io.printLine(class) must compile (renders toString)");
 
     BuildOutcome st = buildSource("io_print_struct",
         "struct S { int x; }\n"
-        "int main() { S s = S{1}; io.print(s); return 0; }\n");
-    CHECK(!st.ok, "io.print(struct) must not compile");
-    CHECK(st.diagnostics.find("a struct has no toString")
-        != std::string::npos,
-        "diagnostic should name the missing toString, not imply one");
+        "int main() { S s = S{1}; io.printLine(s); return 0; }\n");
+    CHECK(st.ok, "io.printLine(struct) must compile (default field render)");
 
     BuildOutcome itf = buildSource("io_print_itf",
-        "interface IDraw { public string draw(); }\n"
-        "class Dot implements IDraw { public string draw() { return \"d\"; } }\n"
-        "int main() { IDraw d = Dot(); io.print(d); return 0; }\n");
-    CHECK(!itf.ok, "io.print(interface) must not compile");
+        "interface IDraw { public override string draw(); }\n"
+        "class Dot implements IDraw { public override string draw() { return \"d\"; } }\n"
+        "int main() { IDraw d = Dot(); io.printLine(d); return 0; }\n");
+    CHECK(!itf.ok, "io.printLine(interface) must not compile");
     CHECK(itf.diagnostics.find("an interface value has no members")
         != std::string::npos,
         "diagnostic should point at a string the interface returns");
 
     BuildOutcome obj = buildSource("io_print_obj",
-        "int main() { Object o = \"abc\"; io.print(o); return 0; }\n");
-    CHECK(!obj.ok, "io.print(Object) must not compile");
+        "int main() { Object o = \"abc\"; io.printLine(o); return 0; }\n");
+    CHECK(!obj.ok, "io.printLine(Object) must not compile");
     CHECK(obj.diagnostics.find("unbox with an as cast")
         != std::string::npos,
         "diagnostic should offer .toString() or the unboxing cast");
 
     BuildOutcome nil = buildSource("io_print_null",
-        "int main() { io.print(null); return 0; }\n");
-    CHECK(!nil.ok, "io.print(null) must not compile");
+        "int main() { io.printLine(null); return 0; }\n");
+    CHECK(!nil.ok, "io.printLine(null) must not compile");
     PASS();
 }
 
@@ -396,12 +393,12 @@ void test_stdlib_void_arg_rejected()
     TEST(stdlib_void_arg_rejected);
     //Step 2 review MAJOR: a resolved void call as a stdlib argument used
     //to pass the !pArgType branch silently (stale pResult in the claim
-    //slot). Both the coercing (io.print) and strict (math.sqrt) paths
+    //slot). Both the coercing (io.printLine) and strict (math.sqrt) paths
     //share the guard, so pin both.
     BuildOutcome ioArg = buildSource("void_arg_io",
         "void f() { }\n"
-        "int main() { io.print(f()); return 0; }\n");
-    CHECK(!ioArg.ok, "io.print(voidCall()) must not compile");
+        "int main() { io.printLine(f()); return 0; }\n");
+    CHECK(!ioArg.ok, "io.printLine(voidCall()) must not compile");
     CHECK(ioArg.diagnostics.find("void") != std::string::npos,
         "diagnostic should name the void problem");
 
@@ -595,7 +592,7 @@ int main()
         test_stdlib_native_full_dispatch();
         test_io_print_accepts_primitives();
         test_io_print_void_not_assignable();
-        test_io_print_rejects_nonprintable();
+        test_io_print_struct_and_rejects();
         test_io_readfile_missing_catchable();
         test_stdlib_void_arg_rejected();
         test_string_table_full_dispatch();

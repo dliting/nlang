@@ -5,7 +5,7 @@ byte narrow(int x)
 }
 int main()
 {
-    io.print(narrow(100));
-    io.print(narrow(256));
+    io.printLine(narrow(100));
+    io.printLine(narrow(256));
     return 0;
 }

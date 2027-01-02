@@ -10,6 +10,7 @@
 #include "nlang/core/BytecodeOps.h"
 #include "nlang/core/CompiledModule.h"
 #include "nlang/core/NcuPackage.h"
+#include <nlang/compiler/SnExpressions.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -485,7 +486,7 @@ void TestMinorAboveFloorRejected() {
 // --- bumps never touch it.
 
 void TestEnumMethodTablesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR >= 36, "format minor reaches 36 (v2.36)");
+    CHECK(NCU_FORMAT_MINOR == 38, "format minor is 38 (v2.38)");
     CompiledModule cm = MakeUnit("enumtbl");
     cm.enumNames.push_back({"Red", "Green"});
     cm.enumKeys.push_back("enumtbl.Color");
@@ -559,7 +560,7 @@ void TestConstAggregateMarkerRoundTrip() {
 // --- and misparses at the first record, so the floor refuses it.
 
 void TestDescriptorTableRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR >= 36, "format minor reaches 36 (v2.36)");
+    CHECK(NCU_FORMAT_MINOR == 38, "format minor is 38 (v2.38)");
     const auto dir = scenarioDir("descriptor_table");
     CompiledModule cm = MakeUnit("descmod");
     AddFunc(cm, "descmod.main", 0);
@@ -603,7 +604,7 @@ void TestDescriptorTableRoundTrip() {
 // --- members instead of failing loudly).
 
 void TestAccessBytesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR >= 36, "format minor reaches 36 (v2.36)");
+    CHECK(NCU_FORMAT_MINOR == 38, "format minor is 38 (v2.38)");
     CompiledModule cm = MakeUnit("accmod");
     AddFunc(cm, "accmod.hide", 0);
     cm.functions[0].access = FA_Private;
@@ -1329,7 +1330,7 @@ void TestEnumDescBoundsRejected() {
 // --- image refuses at the floor.
 
 void TestGenericBaseEdgeRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR >= 36, "format minor reaches 36 (v2.36)");
+    CHECK(NCU_FORMAT_MINOR == 38, "format minor is 38 (v2.38)");
     const auto dir = scenarioDir("generic_base_edge");
     CompiledModule cm = MakeUnit("gbedge");
     AddFunc(cm, "gbedge.main", 0);
@@ -1397,7 +1398,7 @@ void TestGenericBaseEdgeRoundTrip() {
 // --- length prefix's low byte, so the floor refuses it.
 
 void TestGenericInstHeadSpellingRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR >= 36, "format minor reaches 36 (v2.36)");
+    CHECK(NCU_FORMAT_MINOR == 38, "format minor is 38 (v2.38)");
     const auto dir = scenarioDir("ginst_head_spelling");
     CompiledModule cm = MakeUnit("spmod");
     AddFunc(cm, "spmod.main", 0);
@@ -1679,7 +1680,7 @@ void TestGenericBaseCycleChainRejected() {
 // --- the boundary verbatim.
 
 void TestUnboxStructOpcodeVersionFloor() {
-    CHECK(NCU_FORMAT_MINOR >= 36, "format minor reaches 36 (v2.36)");
+    CHECK(NCU_FORMAT_MINOR == 38, "format minor is 38 (v2.38)");
     const auto dir = scenarioDir("unbox_struct_floor");
     CompiledModule cm = MakeUnit("ubfloor");
     AddFunc(cm, "ubfloor.main", 0);
@@ -1726,7 +1727,7 @@ void TestUnboxStructOpcodeVersionFloor() {
 // --- so a v2.30 executor now misstrides it too — the floor covers both.
 
 void TestOutboundCastPoolRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR >= 36, "format minor reaches 36 (v2.36)");
+    CHECK(NCU_FORMAT_MINOR == 38, "format minor is 38 (v2.38)");
     {
         const auto dir = scenarioDir("outbound_cast_pool");
         CompiledModule cm = MakeUnit("obpool");
@@ -1918,7 +1919,7 @@ void TestArrayTypeFuncRowsValidated() {
 // --- parameter writes the empty list instead of a None record.
 
 void TestTypeParamConstraintBlockRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR >= 36, "format minor reaches 36 (v2.36)");
+    CHECK(NCU_FORMAT_MINOR == 38, "format minor is 38 (v2.38)");
     const auto dir = scenarioDir("tp_constraints");
     CompiledModule cm = MakeUnit("tpmod");
     AddFunc(cm, "tpmod.main", 0);
@@ -2292,6 +2293,149 @@ void TestStructInstantiationLeafRoundTrip() {
     }
 }
 
+// --- v2.37 contract summaries (0.16.31 design §3) -------------------------
+// The summary is a per-record trailing block bound to its record by an
+// FNV fingerprint over (modulePath, name, signature kinds, bytecode,
+// payload). Any mismatch degrades to no-summary: load continues and the
+// verification consumer reports an unknown call for that function.
+
+// The shared round-trip module: clib.f carries a full summary, clib.g
+// carries none (the absence path every consumer must tolerate).
+CompiledModule MakeSummaryUnit() {
+    CompiledModule cm = MakeUnit("clib");
+    AddFunc(cm, "clib.f", 1);
+    cm.functions[0].bytecode = {0x01, 0x02, 0x03};
+    ContractSummary s;
+    s.present = true;
+    s.signature = "int f(int x)";
+    ContractSummaryClause req;
+    req.mode = 1; // SnAssertStmt::Mode::Requires
+    req.rootIndex = 2;
+    req.rows = {
+        {SummaryExprIdent, 0, 0, 0, "x"},
+        {SummaryExprIntLiteral, 0, 0, 0, "0"},
+        {SummaryExprBinary,
+         static_cast<uint8_t>(SnBinaryExpr::Operator::OP_Greater), 0, 1, ""},
+    };
+    s.clauses.push_back(std::move(req));
+    ContractSummaryClause ens;
+    ens.mode = 2; // SnAssertStmt::Mode::Ensures
+    ens.rootIndex = 2;
+    ens.rows = {
+        {SummaryExprIdent, 0, 0, 0, "result"},
+        {SummaryExprIntLiteral, 0, 0, 0, "0"},
+        {SummaryExprBinary,
+         static_cast<uint8_t>(SnBinaryExpr::Operator::OP_GreaterEqual), 0, 1, ""},
+    };
+    s.clauses.push_back(std::move(ens));
+    s.blocking = false;
+    s.writes = {"table"};
+    cm.functions[0].summary = std::move(s);
+    AddFunc(cm, "clib.g", 0);
+    return cm;
+}
+
+void TestContractSummaryRoundTrip() {
+    CHECK(NCU_FORMAT_MINOR == 38, "format minor is 38 (v2.38)");
+    const auto dir = scenarioDir("contract_summary_rt");
+    WriteUnit(dir, MakeSummaryUnit());
+
+    CompiledModule loaded = ModuleLoader::Load((dir / "clib.ncu").string());
+    CHECK(loaded.functions.size() == 2, "both records load");
+    const CompiledFunction& f = loaded.functions[0];
+    CHECK(f.summary.present, "summary present after round-trip");
+    CHECK(f.summary.signature == "int f(int x)",
+          "signature spelling round-trips");
+    CHECK(f.summary.clauses.size() == 2, "both clauses round-trip");
+    CHECK(f.summary.clauses[0].mode == 1
+          && f.summary.clauses[0].rootIndex == 2
+          && f.summary.clauses[0].rows.size() == 3
+          && f.summary.clauses[0].rows[0].text == "x"
+          && f.summary.clauses[0].rows[2].op
+              == static_cast<uint8_t>(SnBinaryExpr::Operator::OP_Greater),
+          "requires row tree round-trips");
+    CHECK(f.summary.clauses[1].mode == 2
+          && f.summary.clauses[1].rows[0].text == "result",
+          "ensures clause names result");
+    CHECK(!f.summary.blocking && f.summary.writes.size() == 1
+          && f.summary.writes[0] == "table",
+          "blocking flag and shared-state writes round-trip");
+    CHECK(!loaded.functions[1].summary.present,
+          "record without a summary stays absent");
+}
+
+// Patch one byte of a saved image at the given offset, in place.
+void PatchImageByte(const fs::path& file, std::size_t offset, uint8_t value) {
+    std::fstream io(file, std::ios::binary | std::ios::in | std::ios::out);
+    io.seekg(offset);
+    char old = 0;
+    io.read(&old, 1);
+    io.seekp(offset);
+    io.put(static_cast<char>(value));
+}
+
+std::string ReadImage(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in),
+                       std::istreambuf_iterator<char>());
+}
+
+// Locate the summary payload through its signature spelling: the image
+// carries the text exactly once (the payload opens with u32 sigLen + the
+// spelling), so the payload, the u32 length and the u64 fingerprint sit
+// at fixed distances before it.
+std::size_t FindSignatureOffset(const std::string& image) {
+    return image.find("int f(int x)");
+}
+
+void TestContractSummaryPayloadCorruptionDegrades() {
+    const auto dir = scenarioDir("contract_summary_corrupt");
+    const fs::path file = dir / "clib.ncu";
+    WriteUnit(dir, MakeSummaryUnit());
+    const std::string image = ReadImage(file);
+    const std::size_t sig = FindSignatureOffset(image);
+    CHECK(sig != std::string::npos, "signature spelling found in image");
+    PatchImageByte(file, sig, 'X'); // flip one payload byte
+
+    CompiledModule loaded = ModuleLoader::Load(file.string());
+    CHECK(loaded.functions.size() == 2, "load survives payload corruption");
+    CHECK(!loaded.functions[0].summary.present,
+          "corrupt payload degrades to no summary");
+    CHECK(!loaded.functions[1].summary.present,
+          "sibling record untouched by the degrade");
+}
+
+void TestContractSummaryBytecodeBinding() {
+    const auto dir = scenarioDir("contract_summary_code");
+    const fs::path file = dir / "clib.ncu";
+    WriteUnit(dir, MakeSummaryUnit());
+    const std::string image = ReadImage(file);
+    const std::size_t code = image.find(std::string("\x01\x02\x03", 3));
+    CHECK(code != std::string::npos, "bytecode bytes found in image");
+    PatchImageByte(file, code, 0x7F); // the body the digest was taken over
+
+    CompiledModule loaded = ModuleLoader::Load(file.string());
+    CHECK(loaded.functions.size() == 2, "load survives bytecode change");
+    CHECK(!loaded.functions[0].summary.present,
+          "summary is bound to the bytecode it was captured from");
+}
+
+void TestContractSummaryFingerprintFlipDegrades() {
+    const auto dir = scenarioDir("contract_summary_fp");
+    const fs::path file = dir / "clib.ncu";
+    WriteUnit(dir, MakeSummaryUnit());
+    const std::string image = ReadImage(file);
+    const std::size_t sig = FindSignatureOffset(image);
+    CHECK(sig != std::string::npos, "signature spelling found in image");
+    CHECK(sig >= 4 + 8, "room for payloadLen and fingerprint before payload");
+    PatchImageByte(file, sig - 4 - 8, 0xFF); // flip the stamped fingerprint
+
+    CompiledModule loaded = ModuleLoader::Load(file.string());
+    CHECK(loaded.functions.size() == 2, "load survives fingerprint flip");
+    CHECK(!loaded.functions[0].summary.present,
+          "stamped-fingerprint mismatch degrades to no summary");
+}
+
 } // namespace
 
 int main() {
@@ -2341,6 +2485,10 @@ int main() {
     TestStructRowTailRoundTrip();
     TestStructRowTailCorruptionRejected();
     TestStructInstantiationLeafRoundTrip();
+    TestContractSummaryRoundTrip();
+    TestContractSummaryPayloadCorruptionDegrades();
+    TestContractSummaryBytecodeBinding();
+    TestContractSummaryFingerprintFlipDegrades();
     std::fprintf(stderr, "=== Results: %d passed, %d failed ===\n",
                  g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;

@@ -16,7 +16,7 @@ class Counter {
 }
 
 class Big : Counter {
-    public int tw(int x) { return x * 100; }             // override
+    public override int tw(int x) { return x * 100; }             // override
 }
 
 class Button {                  // the classic callback shape: a func field
@@ -24,14 +24,14 @@ class Button {                  // the classic callback shape: a func field
 }
 
 void apply(BinOp f) {           // func-typed parameter
-    io.print(f(10));            // io.print converts the int result
+    io.printLine(f(10));            // io.printLine converts the int result
 }
 
 // out delegate: the func type carries the out-ness in its signature
 void split(int value, func<void, int, int&> f) {
     int whole = 0;
     f(value, whole);
-    io.print(whole);
+    io.printLine(whole);
 }
 
 int main() {
@@ -55,25 +55,25 @@ int main() {
     List<BinOp> ops = [bar, c.foo, b.tw];
     int total = 0;
     foreach (BinOp op in ops) { total = total + op(3); }
-    io.print(total);            // 4 + 7 + 300 = 311 (n becomes 4)
+    io.printLine(total);            // 4 + 7 + 300 = 311 (n becomes 4)
 
     func<int, int>[] arr = [bar, c.foo];
     func<int, int> fromArr = arr[1];
-    io.print(fromArr(0));       // 5 — n becomes 5
+    io.printLine(fromArr(0));       // 5 — n becomes 5
 
     Dict<string, BinOp> table = {};
     table["double"] = b.tw;
     BinOp dbl = table["double"];
-    io.print(dbl(21));          // 2100
+    io.printLine(dbl(21));          // 2100
 
     Button btn = Button();
     btn.onClick = c.foo;        // field store of a bound reference
-    io.print(btn.onClick(0));   // 6 — the obj.cb(x) call shape
+    io.printLine(btn.onClick(0));   // 6 — the obj.cb(x) call shape
 
     // -- content equality (locals; a live handle never equals null) ----
     BinOp h = bar;
     BinOp h2 = bar;
-    if (h == h2 && !(h == g)) { io.print("eq-ok"); }
+    if (h == h2 && !(h == g)) { io.printLine("eq-ok"); }
 
     return r;                   // exit code 7
 }

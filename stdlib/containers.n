@@ -14,13 +14,14 @@ class List<T> {
     public native void add(T item);
     public native T& get(int index);
     public native void set(int index, T value);
+    @ensures(result >= 0)
     public native int length();
     public native void removeAt(int index);
     public native int indexOf(T item);
     public native bool contains(T item);
     public native void clear();
     public native List<T> copy();
-    public native string toString();
+    public override native string toString();
 }
 
 //Key-value map with insertion-ordered keys. Indexing sugar: dict[k].
@@ -32,10 +33,11 @@ class Dict<K, V> {
     public native bool containsKey(K key);
     public native int remove(K key);
     public native void clear();
-    public native int count();
+    @ensures(result >= 0)
+    public native int length();
     public native List<K> keys();
     public native Dict<K, V> copy();
-    public native string toString();
+    public override native string toString();
 }
 
 //Set of unique elements with insertion-ordered iteration. Membership
@@ -56,7 +58,7 @@ class Set<T> {
     }
     public bool contains(T item) { return table.containsKey(item); }
     public bool remove(T item) { return table.remove(item) != 0; }
-    public int count() { return table.count(); }
+    public int length() { return table.length(); }
     public void clear() { table.clear(); }
     public Set<T> copy() {
         Set<T> c = Set<T>();
@@ -64,5 +66,5 @@ class Set<T> {
         return c;
     }
     public List<T> values() { return table.keys(); }
-    public string toString() { return table.keys().toString(); }
+    public override string toString() { return table.keys().toString(); }
 }

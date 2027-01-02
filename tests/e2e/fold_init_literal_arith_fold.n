@@ -1,0 +1,15 @@
+//v0.15.2: literal arithmetic folds at compile time (the shared integer
+//constant evaluator) — `3 + 4` is a field default of 7, and the
+//injection/decode paths see a plain value.
+class W {
+    public int x = 3 + 4;
+
+    public W() {
+    }
+}
+
+int main() {
+    W w = W();
+    if (w.x != 7) { return 1; }
+    return 0;
+}

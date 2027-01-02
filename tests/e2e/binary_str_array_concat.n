@@ -3,6 +3,6 @@
 import io;
 int main() {
     int[] a = [1, 2];
-    io.print("x" + a);
+    io.printLine("x" + a);
     return 0;
 }

@@ -6,7 +6,7 @@ class Base {
 }
 
 class Sub : Base {
-    public int tw(int x) { return x * 3; }
+    public override int tw(int x) { return x * 3; }
 }
 
 int apply(func<int, int> f, int v) { return f(v); }

@@ -52,22 +52,28 @@ int probe(int[] a) {
 """
     events = check(source, "Verified")
     assert events[0]["invalidated"] == ["a[*]"], events
-    check(source.replace("saved == 7", "a[0] == 7"), "Failed")
+    #v0.16.34 sec1: a content claim across an interference point (a call,
+    #a loop backedge, a store through a possibly-aliased parameter) reads
+    #a generation with no evidence behind it. The honest answer is
+    #Unknown — 无法判定 — not the false counterexample the old
+    #unconstrained select manufactured. A store through the same root
+    #(alias[0] = 8) chains evidence and still refutes genuinely.
+    check(source.replace("saved == 7", "a[0] == 7"), "Unknown")
     check(source.replace("int observed = a[0];", "int size = alias.length(); @assert(size > 0);"), "Verified")
     check(source.replace("thread.yield();", "alias[0] = 8;").replace("saved == 7", "a[0] == 7"), "Failed")
     check(source.replace("alias[0] = 7;", "alias[1] = 7;"), "Failed")
     check(source.replace("a != null && ", ""), "Failed")
-    check(source.replace("thread.yield();", "alias = a;"), "Unsupported")
+    check(source.replace("thread.yield();", "alias = a;"), "Unknown")
     check(source.replace("int[] a", "int[] a, int[] b", 1).replace(
-        "thread.yield();", "if (b != null && b.length() > 0) { b[0] = 3; @assert(a[0] == 7); }"), "Failed")
+        "thread.yield();", "if (b != null && b.length() > 0) { b[0] = 3; @assert(a[0] == 7); }"), "Unknown")
 
     loop = """int i = 0;
         @invariant(0 <= i && i <= 1)
         while (i < 1) { alias[0] = 7; i += 1; }"""
     program = source.replace("thread.yield();", loop)
     assert check(program, "Verified")[0]["symbol"] == "nvm.loop.backedge"
-    check(program.replace("saved == 7", "a[0] == 7"), "Failed")
-    check(program.replace("while (i", "@invariant(a[0] == 7) while (i"), "Failed")
+    check(program.replace("saved == 7", "a[0] == 7"), "Unknown")
+    check(program.replace("while (i", "@invariant(a[0] == 7) while (i"), "Unknown")
     check(program.replace("int observed = a[0];", "int size = alias.length(); @assert(size > 0);"), "Verified")
 
 

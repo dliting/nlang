@@ -156,12 +156,9 @@ SnForStmt::SnForStmt(SnStatement *pInit, SnExpression *pCond,
 	AddChild(m_pBody);
 }
 
-SnForStmt::~SnForStmt()
-{
-	for (auto* pExtra : m_initExtras)
-		delete pExtra;
-	m_initExtras.clear();
-}
+//v0.16.27: the extras hold unique_ptr — the defaulted destructor
+//releases them with the vector; the hand-delete sweep is gone.
+SnForStmt::~SnForStmt() = default;
 
 std::string SnForStmt::ToString() const
 {

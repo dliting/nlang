@@ -29,9 +29,9 @@ int main() {
     int n = cli.recvFrom(buf, from, port, 5000);
     byte[] msg = byte[n];                   //copy to the received length before converting to a string
     for (int i = 0; i < n; i = i + 1) { msg[i] = buf[i]; }
-    io.print("reply from " + from + ":" + port.toString()
+    io.printLine("reply from " + from + ":" + port.toString()
         + " -> " + io.fromBytes(msg) + "\n");
     cli.close(); srv.close(); thread.join(t);
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -16,6 +16,13 @@
 // the text follows the OS locale.
 const class SocketException : IOException {
     public int errorCode;
+    //Named error codes: the OS number for the two failure modes programs
+    //branch on by name (see the header comment). Platform-specific — the
+    //natives resolve them to the current OS's value, so a program that
+    //branches on these stays correct on any platform without a platform
+    //probe in the script layer.
+    public static const int AddrInUse = _errAddrInUse();
+    public static const int HostNotFound = _errHostNotFound();
     public SocketException(string message, Throwable cause = null) {
         super(message, cause);
         errorCode = 0;
@@ -44,6 +51,12 @@ native long _nowMs();
 // per-context and consumed on read.
 native string _lastErrorText();
 native int _lastErrorCode();
+// The OS error number for the two named failure modes (SocketException
+// .AddrInUse / .HostNotFound). Pure constant reads — no state, no channel —
+// so the named constants stay platform-correct without a platform probe in
+// the script layer.
+native int _errAddrInUse();
+native int _errHostNotFound();
 // Internal UTF-8 byte conversion (registered by the nlang_net module;
 // the public surface is io.toBytes/fromBytes — builtin packages never
 // import each other, so the script convenience surface uses internal
@@ -103,6 +116,7 @@ List<string> resolveList(string host, int port, long deadline = 0) {
 
 // ---- ICMP ----
 native int _ping(string host, long deadlineMs);
+native int _pingWakeOverruns();
 native int _icmpBind(string host);
 native int _icmpSendTo(int handle, byte[] message, string host);
 native int _icmpRecvFrom(int handle, byte[] buf, long deadlineMs);
@@ -125,6 +139,15 @@ int ping(string host, int timeoutMs = 5000) {
     int rtt = _ping(host, deadline);
     if (rtt < 0) { _throwNet(rtt, "ping " + host); }
     return rtt;
+}
+
+// The ping wait-loop's missed-wake count: 0 when every waiter's ack
+// byte reached it — a healthy run; >0 when some waiter slept to its
+// deadline past a record the worker had already filled. A deadline-free
+// ping (timeoutMs 0) has no anchor and counts every empty re-entry;
+// the count is coarse by design and diagnostic only.
+int pingWakeOverruns() {
+    return _pingWakeOverruns();
 }
 
 // Raw ICMP socket: sends and receives complete ICMP messages.

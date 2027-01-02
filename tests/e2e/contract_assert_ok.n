@@ -1,0 +1,6 @@
+// Local assertion: @assert(condition); type-checks the condition.
+int main() {
+    int x = 3;
+    @assert(x > 0);
+    return x;
+}

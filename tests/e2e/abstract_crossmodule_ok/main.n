@@ -4,7 +4,7 @@ import lib;
 
 class MemStore : lib.Storage
 {
-    public int put(int v)
+    public override int put(int v)
     {
         return v + 1;
     }

@@ -16,10 +16,12 @@ otherwise the build segfaults unrecoverably.
 #include <nlang/runtime/Runtime.h>
 #include <nlang/compiler/ModuleBuilder.h>
 #include <nlang/compiler/BuildEnvironment.h>
+#include <nlang/compiler/SyntaxTree.h>
 #include <nlang/compiler/SnArrayTypeToken.h>
 #include <nlang/compiler/SnTypes.h>
 #include <nlang/compiler/CastInfo.h>
 #include <nlang/compiler/Logger.h>
+#include <nlang/runtime/RnTypes.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -116,9 +118,23 @@ static const CompileOutcome& primitiveHost()
 }
 
 //The primitive type fields as the resolver presents them to CastInfo.
-static SnField* IntField()   { return SnInt32::Instance(); }
-static SnField* FloatField() { return SnFloat::Instance(); }
-static SnField* StrField()   { return SnString::Instance(); }
+//v0.16.29: the per-class Instance() accessors are gone with the
+//singleton guard; the mirror is fetched by the same reverse lookup
+//the compiler uses — primitiveHost's builder is alive for the whole
+//run, so its constructor-installed guard holds the current-tree slot
+//and every lookup below finds the host tree's mirror.
+static SnField* IntField()
+{
+    return SyntaxTree::Current().FindNodeT<SnInt32>(*RnInt32::Instance());
+}
+static SnField* FloatField()
+{
+    return SyntaxTree::Current().FindNodeT<SnFloat>(*RnFloat::Instance());
+}
+static SnField* StrField()
+{
+    return SyntaxTree::Current().FindNodeT<SnString>(*RnString::Instance());
+}
 
 //A standalone environment just for interning (no build attached).
 static BuildEnvironment& tokenEnv()

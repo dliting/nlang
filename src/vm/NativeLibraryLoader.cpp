@@ -122,6 +122,10 @@ void NativeLibraryLoader::AddSearchDir(std::string dir) {
     m_searchDirs.push_back(std::move(dir));
 }
 
+void NativeLibraryLoader::AddPinnedSearchDir(std::string dir) {
+    m_pinnedDirs.push_back(std::move(dir));
+}
+
 bool NativeLibraryLoader::IsLoaded(const std::string& ns) const {
     for (const auto& module : m_loaded)
         if (module.ns == ns)
@@ -159,6 +163,8 @@ std::string NativeLibraryLoader::DescribeSearchedDirs() const {
         searched += dir;
         searched += "\n";
     };
+    for (const auto& dir : m_pinnedDirs)
+        append(dir);
     for (const auto& dir : m_searchDirs)
         append(dir);
     for (const auto& dir : FallbackDirs())
@@ -169,6 +175,12 @@ std::string NativeLibraryLoader::DescribeSearchedDirs() const {
 std::string NativeLibraryLoader::LocateModuleFile(
     const std::string& ns) const {
     const std::string fileName = ModuleFileName(ns);
+    for (const auto& dir : m_pinnedDirs) {
+        fs::path candidate = fs::path(dir) / fileName;
+        std::error_code ec;
+        if (fs::is_regular_file(candidate, ec))
+            return candidate.string();
+    }
     for (const auto& dir : m_searchDirs) {
         fs::path candidate = fs::path(dir) / fileName;
         std::error_code ec;
@@ -185,7 +197,7 @@ std::string NativeLibraryLoader::LocateModuleFile(
 }
 
 void NativeLibraryLoader::EnsureLoaded(
-    const std::string& ns, RegisterNativeCallback registerFn) {
+    const std::string& ns, RegisterNativeCallback registerFn, NativeHost* host) {
     if (IsLoaded(ns))
         return;
 
@@ -223,7 +235,8 @@ void NativeLibraryLoader::EnsureLoaded(
     RegistrationContext context{&registerFn};
     //Return value is informational — the probe is the version authority
     //(see NativeHost.h).
-    init(&context, &RegisterTrampoline, &RegisterBlockingTrampoline);
+    init(&context, &RegisterTrampoline, &RegisterBlockingTrampoline,
+        host);
 
     m_loaded.push_back(LoadedModule{ns, handle});
 }

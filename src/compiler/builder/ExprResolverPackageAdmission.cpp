@@ -28,9 +28,10 @@ namespace nlang
 //package formal admits per the conversion matrix (widening only), while
 //user-function calls keep the general language rule that coerces
 //scalar/array values into any string formal. The io coercing trio
-//(print/write/eprint) is the documented exception: it accepts string,
-//arrays, all scalar primitives and function values, converted at the
-//call site. Keyed by package + name because the manual frames it as an
+//(printLine/write/eprintLine) is the documented exception: it accepts
+//string, arrays, all scalar primitives, enumerations, structs, class
+//values and function values, converted at the call site. Keyed by
+//package + name because the manual frames it as an
 //io-specific exception, not a language surface — a `coerce` parameter
 //modifier for three library functions would be speculative generality
 //(and the declarations cannot express "this string formal coerces,
@@ -41,34 +42,36 @@ static bool IsIoCoercingTrioCall(const std::string &modulePath,
 	const std::string &funcName)
 {
 	return modulePath == "io"
-		&& (funcName == "print" || funcName == "write"
-			|| funcName == "eprint");
+		&& (funcName == "printLine" || funcName == "write"
+			|| funcName == "eprintLine");
 }
 
 //Coerces to string (the trio's accepted argument set): exactly the kinds the
 //cast table adjudicates TCK_Auto against a string target — which is also the
 //§4.4 implicit-conversion set and §5.3's rendering set: a string, a scalar
-//primitive, an enumeration (its member name), an array, a class value (the
-//virtual toString) or a function value (its own direct conversion). Enum and
-//class values join the set because printing IS a text rendering: an enumeration
-//wrapped here goes through the same conversion an assignment takes (the member
-//name, not the numeric value), and a class value through its toString. Interface
-//and struct values stay rejected — neither has a toString (an interface value
-//has no members beyond its own declaration, a struct has none at all) — and so
-//does Object, whose only paths to text are .toString() and the unboxing cast.
+//primitive, an enumeration (its member name), an array, a struct (its field
+//rendering, §4.7.7), a class value (the virtual toString) or a function value
+//(its own direct conversion). Enum, struct and class values join the set
+//because printing IS a text rendering: an enumeration wrapped here goes
+//through the same conversion an assignment takes (the member name, not the
+//numeric value), a struct through its field rendering, and a class value
+//through its toString. Interface and Object values stay rejected — an
+//interface value has no members beyond its own declaration, and Object's
+//only paths to text are .toString() and the unboxing cast.
 static bool CoercesToString(SnField *pArgType)
 {
 	if (!pArgType)
 		return false;
 	const NodeKind k = pArgType->Kind();
-	if (k == NK_String || k == NK_ArrayTypeToken || k == NK_EnumDecl)
+	if (k == NK_String || k == NK_ArrayTypeToken || k == NK_EnumDecl
+		|| k == NK_StructDecl)
 		return true;
 	if (ScalarPrimIndexOf(k) >= 0)
 		return true;
 	if (k != NK_ClassDecl)
 		return false;
 	if (IsFuncTypeDecl(pArgType))
-		return true;   //a func<...> handle formats directly
+		return true;
 	return pArgType->Name() != "Object";
 }
 
@@ -252,7 +255,7 @@ bool ExprResolveAccessor::ReportQualifiedCalleeMiss(
 	LogInvokeFailure(invoke, res, pCallee,
 		res == FFR_Incompatible && !bAmbiguous
 			&& AnyNameMatchedImported(candidates), candidates,
-		bAmbiguous);
+		bAmbiguous, modulePath);
 	//spec D-9: the qualified miss is the one the multi-module package
 	//shape made common, so it owes the import that would have admitted the
 	//member. It goes after LogInvokeFailure on purpose: that shared emitter

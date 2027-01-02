@@ -21,9 +21,9 @@ namespace nlang
 SnInvokeExpr::SnInvokeExpr(std::string *pCalleeName,
 	UniquePtrList<SnExpression> upParams, const ISourceLocation &loc) :
 	Super_(NK_InvokeExpr, loc), m_upCalleeName(pCalleeName),
-	m_pParams(CreateChildList<SnInvokeParamList>(upParams, this))
+	m_upParams(CreateChildList<SnInvokeParamList>(upParams, this))
 {
-	NLANG_ASSERT(m_pParams && pCalleeName);
+	NLANG_ASSERT(m_upParams && pCalleeName);
 }
 
 //v0.13.13a D-3: the postfix-call shape — the callee is a child
@@ -36,9 +36,9 @@ SnInvokeExpr::SnInvokeExpr(std::string *pCalleeName,
 SnInvokeExpr::SnInvokeExpr(SnExpression *pCallee,
 	UniquePtrList<SnExpression> upParams, const ISourceLocation &loc) :
 	Super_(NK_InvokeExpr, loc), m_upCalleeName(new std::string()),
-	m_pParams(CreateChildList<SnInvokeParamList>(upParams, this))
+	m_upParams(CreateChildList<SnInvokeParamList>(upParams, this))
 {
-	NLANG_ASSERT(m_pParams && pCallee);
+	NLANG_ASSERT(m_upParams && pCallee);
 	m_pCalleeExpr = pCallee;
 	AddChild(m_pCalleeExpr);
 }

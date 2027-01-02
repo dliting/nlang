@@ -43,8 +43,8 @@ int main() {
     thread.join(a);
     thread.join(b);
     //ops: 1 (pairUpdate) + 100 (composed) = 101; x==1, y==2.
-    io.print(s.ops.load());
-    io.print(s.x + s.y);
-    io.print("done");
+    io.printLine(s.ops.load());
+    io.printLine(s.x + s.y);
+    io.printLine("done");
     return 0;
 }

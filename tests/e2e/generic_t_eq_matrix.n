@@ -12,7 +12,7 @@ enum Color { Red, Green }
 class Tag {
     public int v;
     public Tag(int v) { this.v = v; }
-    public string toString() { return "Tag" + v; }
+    public override string toString() { return "Tag" + v; }
 }
 class Cell<T> {
     public T a;

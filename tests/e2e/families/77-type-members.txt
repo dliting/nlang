@@ -48,3 +48,12 @@ err_type_member_template_row compile_error "stamp" is a member of type 'Box' in 
 # --- (the dual-form positive assertions live in the B2 unit home's
 # --- .npkg-probe arms).
 err_type_member_stdlib_absence compile_error Cannot resolve the field: MISSING_DEPTH;!is a member of type
+
+# --- v0.15.0.f2 H3: a struct/class instance field is unreachable through
+# --- the type name — the qualified and bare spellings share the receiver-
+# --- object guidance (the pre-fix qualified struct form silently wrote 0
+# --- and the bare form died in the backend).
+struct_field_type_name_write_reject compile_error must be accessed through a receiver object
+struct_field_type_name_read_reject compile_error must be accessed through a receiver object
+xmod_struct_field_write_reject compile_error must be accessed through a receiver object
+xmod_struct_field_read_reject compile_error must be accessed through a receiver object

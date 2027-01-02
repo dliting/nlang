@@ -5,12 +5,65 @@
     复合赋值已抽至 StatementResolverCompound.cpp（0.9.10，按语句族分文件）。
 ---*/
 #include "StatementResolver.h"
+#include "SnArrayTypeToken.h"
+#include "SyntaxTree.h"
+#include "ModuleRegistry.h"
+#include <nlang/runtime/NodeContainers.h>
 #include <nlang/runtime/BuiltinGenericNames.h>
 #include <nlang/runtime/StackDump.h>
 
 namespace nlang
 {
 
+namespace {
+
+//True when a store target base has a subscript surface (array, List or
+//Dict; strings are rejected earlier by RejectStringBase). The plain
+//store path resolves its operands directly, so it does not pass through
+//the read acceptor's element-type gate.
+bool HasSubscriptStoreSurface(SnExpression &base)
+{
+	if (base.IsArrayValued())
+		return true;
+	SnField *pType = base.EvalDataType();
+	if (pType == nullptr)
+		return true;   // unresolved: another diagnostic owns it
+	if (pType->Kind() == NK_ClassDecl)
+	{
+		const std::string &name =
+			static_cast<SnClassDecl *>(pType)->BaseName();
+		return name == kBuiltinListTypeName
+			|| name == kBuiltinDictTypeName;
+	}
+	return false;
+}
+
+} // namespace
+//The plain subscript store's base gate (#18): arrays, List and Dict
+//have a store surface; a scalar/struct/class/enum value base used to
+//reach codegen and die at run time as a null array handle. Strings are
+//rejected earlier with their own immutable-store diagnostic.
+bool StatementResolveAccessor::RejectNonSubscriptStoreBase(
+	SnSubscriptAssignStmt &sn)
+{
+	//A creation twin (`int[3] = v`) has a TYPE base; a string store is
+	//immutable. Both keep their own named diagnostics before the
+	//subscript-surface gate reads the base as a location.
+	if (RejectCreationStoreTarget(*sn.Array(), sn.Location()))
+		return true;
+	if (RejectStringBase(*sn.Array(), sn.Location()))
+		return true;
+	if (HasSubscriptStoreSurface(*sn.Array()))
+		return false;
+	m_Env.Log(CLL_Error, sn.Location(),
+		"subscript requires an array, string, List or Dict base, "
+		"got \"%s\".",
+		sn.Array()->EvalDataType()
+			? sn.Array()->EvalDataType()->ToString().c_str()
+			: "null");
+	sn.AddFlags(NF_Resolved);
+	return true;
+}
 void StatementResolveAccessor::Access(SnAssignStmt &sn)
 {
 	if (sn.IsResolved())
@@ -87,36 +140,10 @@ void StatementResolveAccessor::FinishAssignTypeCheck(SnAssignStmt &sn)
 //element for array-valued bases (the interned token peeled), or the
 //container's value slot (List → type-args[0], Dict → type-args[1]).
 //Null = the base carries no derivable element type.
-static SnField* SubscriptStoreElemType(SnExpression *pBase)
-{
-	if (!pBase)
-		return nullptr;
-	auto* pBaseType = pBase->EvalDataType();
-	if (!pBaseType)
-		return nullptr;
-	//Element row, either spelling of the base's array type (the
-	//interned token or the Array<E> instantiation) — the Array<E>
-	//arm feeds the bare-brace store's inferred target too.
-	if (SnField* pElemRow = ArrayElementRowOf(pBaseType))
-		return pElemRow;
-	if (pBaseType->Kind() == NK_ClassDecl)
-	{
-		auto* pGen = static_cast<SnClassDecl*>(pBaseType);
-		auto typeArgs = GetGenericTypeArgs(pGen);
-		if (pGen->BaseName() == kBuiltinDictTypeName
-			&& typeArgs.size() > 1)
-			return typeArgs[1];
-		if (pGen->BaseName() == kBuiltinListTypeName
-			&& !typeArgs.empty())
-			return typeArgs[0];
-	}
-	return nullptr;
-}
-
-//v0.12.7 Task 11: resolve the store's index expressions; a slice
-//index stops the statement — slice lvalues PARSE (the unified
-//subscript list) but have no store semantics until a writable view
-//gains materialization semantics. True = a diagnostic fired.
+//v0.12.7 Task 11: resolve the store's index expressions. Slice items
+//resolve too (their endpoint parts; the item node itself is the slice
+//view's argument row) — the tensor slice-assign classification below
+//owns the statement when at least one is present.
 bool StatementResolveAccessor::ResolveStoreIndices(
 	SnSubscriptAssignStmt &sn)
 {
@@ -125,12 +152,6 @@ bool StatementResolveAccessor::ResolveStoreIndices(
 		if (pIndex && !pIndex->IsResolved())
 			m_ExprResolver.Resolve(*pIndex, *pIndex->Parent(),
 				*m_pCurrType, ERF_None);
-		if (pIndex && pIndex->Kind() == NK_SliceItemExpr)
-		{
-			m_Env.Log(CLL_Error, pIndex->Location(),
-				"slice assignment is not supported yet.");
-			return true;
-		}
 	}
 	return false;
 }
@@ -140,23 +161,24 @@ void StatementResolveAccessor::Access(SnSubscriptAssignStmt &sn)
 	if (sn.IsResolved())
 		return;
 	NLANG_ASSERT(m_pCurrType);
-	if (sn.Array() && !sn.Array()->IsResolved())
-		m_ExprResolver.Resolve(*sn.Array(), *sn.Array()->Parent(), *m_pCurrType, ERF_None);
-	if (ResolveStoreIndices(sn))
+	//The operands resolve before the tensor classification (the
+	//binary-lowering order — the shape gate reads resolved types).
+	if (ResolveSubscriptAssignOperands(sn))
 		return;
-	//0.9.0: a bare brace stored value takes the base's element type as
-	//its target (the array element, or the container's value slot). The
-	//base is resolved by now, so the element type is derivable.
-	if (auto *pInitList = sn.Value()
-		? UntypedInitListOf(*sn.Value()) : nullptr)
-		pInitList->InferredTarget(SubscriptStoreElemType(sn.Array()));
-	if (sn.Value() && !sn.Value()->IsResolved())
-		m_ExprResolver.Resolve(*sn.Value(), *sn.Value()->Parent(), *m_pCurrType, ERF_None);
+	//The tensor store-sugar channel (one short-circuit chain): the
+	//v0.14.8 slice assignment (tensor.assignInto over the slice VIEW,
+	//the read path's normalization and gates owning the view's shape
+	//and writability), the v0.14.2 fancy-index scatter (tensor.
+	//scatterInto, the write twin of gather, the in-place arm) and the
+	//v0.14.21 unsupported-fancy reject, which keeps the read
+	//acceptor's named rejections — the plain store has no array-
+	//valued item arm and would write at the item array's handle value
+	//(a silent mis-store). Consumed statements skip the plain path.
+	if (TryTensorStoreSugar(sn))
+		return;
 	//0.9.0: a creation twin (`int[3] = v`) has a TYPE base — rejected
 	//before the plain-subscript gates read it as a location.
-	if (RejectCreationStoreTarget(*sn.Array(), sn.Location()))
-		return;
-	if (RejectStringBase(*sn.Array(), sn.Location()))
+	if (RejectNonSubscriptStoreBase(sn))
 		return;
 	if (sn.Value() && (IsUnboundFuncRef(*sn.Value())
 		|| IsUnboundMemberFuncRef(*sn.Value())))

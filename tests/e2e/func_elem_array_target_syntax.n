@@ -22,14 +22,14 @@ int main() {
     Object of = fs;
     func<int, int>[] back = of as func<int, int>[];
     int y = back[0](5);
-    if (y == 10) { io.print("ok"); }
+    if (y == 10) { io.printLine("ok"); }
     int rankWeight = 1;
     try {
         Object wide = of as func<int, int>[,];
-        io.print("badwide");
+        io.printLine("badwide");
         rankWeight = 2;    // the rank mismatch was admitted
     } catch (InvalidCastException e2) {
-        io.print("rejectwide");
+        io.printLine("rejectwide");
     }
     //Task 13: the pool-row signature identity must also discriminate
     //through the direct as-target (Task 5 pinned the roundtrip and the
@@ -51,7 +51,7 @@ int main() {
     } catch (InvalidCastException e4) {
         cross = cross + 32;
     }
-    io.print("cross=" + cross.toString());
+    io.printLine("cross=" + cross.toString());
     int roundtripWeight = 1;
     if (y != 10) { roundtripWeight = 8; }
     return cross + roundtripWeight + rankWeight;

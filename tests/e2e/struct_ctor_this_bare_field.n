@@ -7,7 +7,7 @@ struct Counter {
     }
 }
 int main() {
-    Counter c(41, "x");
+    Counter c = Counter(41, "x");
     if (c.n != 42) return 1;
     if (c.tag != "x") return 2;
     return 0;

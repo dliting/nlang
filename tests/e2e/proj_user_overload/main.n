@@ -11,6 +11,6 @@ int main() {
     if (lib.scale(i) != 42) return 1;     // int overload
     if (lib.scale(d) != 5.0) return 2;    // double overload
     if (lib.scale(l) != 21) return 3;     // long overload
-    io.print(lib.scale(i));
+    io.printLine(lib.scale(i));
     return 0;
 }

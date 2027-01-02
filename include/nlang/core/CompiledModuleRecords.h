@@ -192,6 +192,62 @@ struct DeferredBlock {
     uint32_t endPc = 0;
 };
 
+//v2.37 (0.16.31 design §3): contract summaries. The .ncu image carries,
+//per function, the contract face a verification consumer may trust:
+//the full signature spelling, the @requires/@ensures/@invariant
+//clauses as canonical quantifier-free expression rows, whether the
+//body can block, and the shared-state names the body assigns. The
+//block is stamped with an FNV fingerprint over (modulePath, record
+//name, signature kinds, bytecode, payload); a stamped-versus-recomputed
+//mismatch degrades to present=false at load — the consumer reports an
+//unknown call, the image itself still loads.
+//
+//Rows are the wire's shared spelling between the capture walker
+//(SnExpression → rows, producer) and the import-stub rebuilder
+//(rows → SnExpression, consumer); both read these definitions so
+//neither can drift from the other. A clause outside the subset must
+//drop the WHOLE summary (present=false), never a single clause — an
+//omitted requires would silently weaken the caller's obligation.
+enum : uint8_t {
+    SummaryExprIdent = 0,      //text = identifier name
+    SummaryExprIntLiteral = 1, //text = decimal literal
+    SummaryExprBoolLiteral = 2,//text unused (true/false)
+    SummaryExprBinary = 3,     //op = SnBinaryExpr::Operator, children a/b
+    SummaryExprUnary = 4,      //op = SnBinaryExpr::Operator (Neg/LogicalNot), child a
+    SummaryExprLength = 5,     //child a's array length (.length())
+    SummaryExprResult = 6,     //the function's own result (kind, not a
+                               //name: a parameter named "result" must
+                               //not collide with the result marker)
+};
+//Clause mode: mirrors SnAssertStmt::Mode positions (Runtime=0 skipped —
+//a runtime assert is not a contract face; Requires=1, Ensures=2,
+//Verify=3 skipped, Invariant=4; Decreases=5 unsupported in summaries —
+//the capture static_asserts the mapping).
+enum : uint8_t {
+    SummaryModeRequires = 1,
+    SummaryModeEnsures = 2,
+    SummaryModeInvariant = 4,
+};
+struct SummaryExprRow {
+    uint8_t kind = 0;
+    uint8_t op = 0;
+    uint32_t a = 0;        //first child row index (kinds 3/4/5)
+    uint32_t b = 0;        //second child row index (kind 3)
+    std::string text;      //identifier name / decimal literal
+};
+struct ContractSummaryClause {
+    uint8_t mode = 0;
+    uint32_t rootIndex = 0;    //the clause expression's root row
+    std::vector<SummaryExprRow> rows;
+};
+struct ContractSummary {
+    bool present = false;      //false = absent or degraded at load
+    std::string signature;     //full signature spelling (the quadruple's signature)
+    std::vector<ContractSummaryClause> clauses;
+    bool blocking = false;
+    std::vector<std::string> writes;   //shared-state names the body assigns
+};
+
 struct CompiledFunction {
     std::string name;
     std::vector<uint8_t> bytecode;
@@ -309,6 +365,12 @@ struct CompiledFunction {
     //records created outside the AST capture pass (intrinsics, test
     //forges) valid.
     uint8_t access = FA_Public;
+    //v2.37 (0.16.31 design §3): the function's verification contract
+    //face (see ContractSummary above). Written as the record's trailing
+    //block, fingerprint-stamped; empty (present=false) on absence or
+    //load-time degrade. Only public functions carry one on the wire —
+    //non-public faces are invisible to import consumers.
+    ContractSummary summary;
 };
 
 struct CompiledModule;

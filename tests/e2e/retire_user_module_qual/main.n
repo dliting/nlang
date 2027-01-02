@@ -1,0 +1,10 @@
+// v0.16.30 review-fix pin: a module-qualified miss (lib.print) and a
+// static-through-type miss (lib.Helper.print) on a user module keep
+// the generic text; the retirement rows fire under io/thread only.
+import lib;
+
+int main() {
+    lib.print("x");
+    lib.Helper.print("x");
+    return 0;
+}

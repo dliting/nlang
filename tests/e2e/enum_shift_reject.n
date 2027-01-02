@@ -1,0 +1,5 @@
+// Enum shift operands are rejected like arithmetic operands.
+enum Color { Red = 1, Green = 2 }
+int main() {
+    return Color.Red << 1;
+}

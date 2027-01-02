@@ -8,25 +8,25 @@ int main() {
     // creation across kinds
     int[] ai = tensor.arange(10, 0, -3);          // 10 7 4 1
     double[] ad = tensor.arange(0.0, 1.0, 0.25);  // 0.0 0.25 0.5 0.75
-    io.print(ai.length());                         // 4
-    io.print(ai[0]);                               // 10
-    io.print(ad[3]);                               // 0.75
+    io.printLine(ai.length());                         // 4
+    io.printLine(ai[0]);                               // 10
+    io.printLine(ad[3]);                               // 0.75
 
     // elementwise binary (same-name overload picks double here)
     double[] c = tensor.kernel.add(ad, tensor.full(4, 2.0));
-    io.print(tensor.kernel.sum(c));                       // 9.5
+    io.printLine(tensor.kernel.sum(c));                       // 9.5
 
     // reductions: mean always double, dot widens int to long
-    io.print(tensor.kernel.mean(ai));                     // 5.5
+    io.printLine(tensor.kernel.mean(ai));                     // 5.5
     int[] big = tensor.full(3, 100000);
-    io.print(tensor.kernel.dot(big, big));                // 30000000000
+    io.printLine(tensor.kernel.dot(big, big));                // 30000000000
 
     // error semantics follow the language families
     try {
         int m = tensor.kernel.max(int[0]);
-        io.print(m);
+        io.printLine(m);
     } catch (Exception e) {
-        io.print("max of empty raises");
+        io.printLine("max of empty raises");
     }
     return 0;
 }

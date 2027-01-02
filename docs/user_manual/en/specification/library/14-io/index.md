@@ -15,7 +15,7 @@ stream values (§14.7) are defined on their own pages, and
 
 `io` is a standard library package (§3.9.4): `import io;` brings
 it into scope and every function is called by its fully qualified
-name (`io.print(s)`). The package name is single-segment
+name (`io.printLine(s)`). The package name is single-segment
 (§3.3). Its declarations are the standard library's `.n`
 source; the output trio, the input functions and the file
 functions are `native` functions (§7.5), and the typed readers
@@ -31,14 +31,14 @@ call to a user-declared function keeps the §4.4 relation:
 `emit(42)` compiles where `emit` declares a `string` parameter,
 but `io.writeFile(42, "x")` does not.
 
-The exception is the output trio `io.print`, `io.write` and
-`io.eprint` (§14.2). The trio additionally accepts every value
+The exception is the output trio `io.printLine`, `io.write` and
+`io.eprintLine` (§14.2). The trio additionally accepts every value
 §4.4 converts to `string`: scalar primitives, enumerations,
-arrays, class values and function values, each rendered as §5.3
-fixes (an enumeration by its member name). A struct, interface
-or `Object` value is rejected for the same reasons §4.4 gives:
-a struct has no `toString` (§4.7.7), an interface value has no
-member beyond its own declaration (§4.9) and so no `toString`
+arrays, class values, structs and function values, each rendered
+as §5.3 fixes (an enumeration by its member name, a struct by its
+fields per §4.7.7). An interface or `Object` value is rejected for
+the same reasons §4.4 gives: an interface value has no member
+beyond its own declaration (§4.9) and so no `toString`
 to call, and an `Object` value reaches text only through its own
 `.toString()` call (§4.11.2) or the unboxing of §5.5 — the trio
 performs neither step on the caller's behalf. A `null` argument
@@ -48,11 +48,11 @@ that shadows `io` inherits it on exactly those names.
 
 ## 14.2 Console Output
 
-- `io.print(s)` writes the text of `s` to standard output,
+- `io.printLine(s)` writes the text of `s` to standard output,
   followed by a newline.
 - `io.write(s)` writes the text of `s` to standard output with
   no trailing newline.
-- `io.eprint(s)` writes the text of `s` to standard error,
+- `io.eprintLine(s)` writes the text of `s` to standard error,
   followed by a newline.
 
 Each function takes one argument under the trio admission of
@@ -60,7 +60,7 @@ Each function takes one argument under the trio admission of
 non-string argument is rendered as text by §5.3 and §11.2
 before it is written. `io.write` is the prompt shape:
 `io.write("Name: ")` leaves the cursor on the line, so a typed
-reply lands after the prompt; `io.eprint` mirrors `io.print` on
+reply lands after the prompt; `io.eprintLine` mirrors `io.printLine` on
 standard error, keeping diagnostics separable from normal
 output. The destination is the host's output channel; the
 effect of a failed host write is *unspecified*. Inside a debug
@@ -119,7 +119,7 @@ next read returns `""` (end of input).
 ```nlang
 while (io.hasInput()) {
     string line = io.readLine();
-    io.print(line);
+    io.printLine(line);
 }
 ```
 

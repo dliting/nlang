@@ -275,15 +275,21 @@ int main()
     //test_lambda_parse).
     nlang::Runtime::StaticInit();
     nlang::TypeCastInfo::StaticInit();
-    //The parser resolves literal/type names against the global AST that
-    //ModuleBuilder::InitSyntaxTree primes; a bare process asserts on
-    //the first SnLiteralExpr without this priming.
-    auto *pPrimingLogger = new nlang::ListCompileLogger();
-    auto *pPrimingParams = new nlang::BuildParams();
-    auto *pPrimingEnv = new nlang::BuildEnvironment(*pPrimingParams,
-        *pPrimingLogger);
-    nlang::TheAST().Clear();
-    nlang::TheAST().BuildFromRuntime(*pPrimingEnv);
+    //The parser resolves literal/type names against the current tree
+    //the priming below installs; a bare process asserts on the first
+    //SnLiteralExpr without this priming. Stack objects in the
+    //test_parser_corpus shape.
+    nlang::ListCompileLogger primingLogger;
+    nlang::BuildParams primingParams;
+    nlang::BuildEnvironment primingEnv(primingParams, primingLogger);
+    //v0.16.29 stack form (design §1.3): a local tree under a
+    //CurrentTreeGuard replaces the process singleton — literal
+    //construction resolves against the guarded tree, and the guard
+    //dies before the tree and env unwind (row G's order is now
+    //structural).
+    nlang::SyntaxTree primingTree;
+    nlang::CurrentTreeGuard primingGuard(primingTree);
+    primingTree.BuildFromRuntime(primingEnv);
     std::fprintf(stderr, "priming ok\n");
     TestDeferNamedCall();
     std::fprintf(stderr, "defer call ok\n");

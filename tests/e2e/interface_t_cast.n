@@ -7,7 +7,7 @@ interface IPrint {
     public void printIt();
 }
 class Doc implements IPrint {
-    public void printIt() { io.print("doc"); }
+    public override void printIt() { io.printLine("doc"); }
 }
 class Plain {
 }
@@ -30,7 +30,7 @@ int main() {
         Object r = c.asT(op);
         acc = acc + 4;             // non-member hole if hit
     } catch (InvalidCastException e) { acc = acc + 8; }
-    if (acc == 1 + 8) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 8) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

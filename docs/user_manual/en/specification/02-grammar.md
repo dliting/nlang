@@ -138,7 +138,7 @@ In a nested type such as `Box<Box<int>>`, each `>` closes one list. In `x >> 1`,
 ```ebnf
 NamespaceMember = EnumDecl | StructDecl | ClassDecl | InterfaceDecl ;
 AccessType      = "private" | "protected" | "public" ;
-NodeFlag        = "const" | "static" | "virtual" | "native" ;
+NodeFlag        = "const" | "static" | "virtual" | "native" | "override" ;
 NodeFlags       = NodeFlag { NodeFlag } ;
 
 ClassDecl       = [ AccessType ] "class" <identifier> TypeParamsOpt
@@ -298,7 +298,10 @@ Expression      = ParenthesesExpr | MemberExpr | LiteralExpr
                 | UnaryOp Expression
                 | Expression "as" TypeName [ "[]" | "[,,]" ]
                 | Expression "as" AsGenericTarget
+                | Expression "is" ( TypeName | AsGenericTarget )
+                  [ "[]" | "[,,]" ]
                 | QualifiedGenericReceiver "(" [ ConcreteParamList ] ")"
+                | StringExpr
                 | "func" "<" FuncTypeList ">" "(" [ ConcreteParamList ] ")" ;
 BinaryOp        = "+" | "-" | "*" | "/" | "%"
                 | "<" | "<=" | ">" | ">=" | "<<" | ">>"
@@ -319,6 +322,9 @@ LiteralExpr     = <int-literal> | <long-literal> | <ulong-literal>
                 | <float-literal> | <double-literal>
                 | <char-literal> | <string-literal>
                 | "true" | "false" ;
+StringExpr      = <string-literal> | InterpBody <interpolation-end> ;
+InterpBody      = ( <string-piece> | "${" Expression "}" )
+                  { <string-piece> | "${" Expression "}" | "${" "}" } ;
 IdentifierExpr  = <identifier> | TypeKeyword ;
 TypeKeyword     = "int" | "byte" | "ubyte" | "short" | "ushort"
                 | "uint" | "long" | "ulong" | "float" | "double"
@@ -344,6 +350,8 @@ InitEntry       = Expression [ ":" ( Expression | BracedInitExpr ) ]
 ConcreteParamList = ConcreteParam { "," ConcreteParam } ;
 ConcreteParam   = <identifier> "=" ( Expression | BracedInitExpr )
                 | Expression | BracedInitExpr ;
+RetiredInitArg     = ConcreteParam | QualifiedType ;
+RetiredInitArgList = RetiredInitArg { "," RetiredInitArg } ;
 ```
 
 `IdentifierExpr` admits the primitive type keywords so that a type

@@ -8,7 +8,7 @@ interface Pred<T> {
     bool Test(T v);
 }
 class En implements Pred<Color> {
-    public bool Test(Color v) { return v == Color.Red; }
+    public override bool Test(Color v) { return v == Color.Red; }
 }
 int main() {
     En e = En();
@@ -16,7 +16,7 @@ int main() {
     int acc = 0;
     if (p.Test(Color.Red)) { acc = acc + 1; }
     if (!p.Test(Color.Blue)) { acc = acc + 2; }
-    if (acc == 1 + 2) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 2) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

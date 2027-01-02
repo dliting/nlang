@@ -5,6 +5,6 @@ import io;
 int main() {
     io.write("Name: ");
     string n = io.readLine();
-    io.print("Hi " + n);
+    io.printLine("Hi " + n);
     return 0;
 }

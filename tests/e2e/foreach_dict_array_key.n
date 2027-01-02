@@ -10,6 +10,6 @@ int main() {
     foreach (int[] k in d) {
         sum = sum + k[0];
     }
-    io.print(sum.toString());      // 10 (key iteration, identity keys)
+    io.printLine(sum.toString());      // 10 (key iteration, identity keys)
     return 0;
 }

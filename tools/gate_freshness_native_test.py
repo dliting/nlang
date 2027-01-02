@@ -1,13 +1,18 @@
 """gate_freshness_native_test.py -- the native-DLL rule's cases of the
-freshness self-test corpus. The rule judges the units under src/native
-plus the files they reach through #include lines, by one bound for the
-whole class. A stub repo proves each resolution form (a public header
-through its <nlang/...> path, a same-directory private header, a helper
-outside src/native through a relative path) and the exclusion that
-motivated the rule (a public header no native unit includes, which the
-tools compile and the DLLs do not); two cases read the real tree to
-prove the walker resolves the project's own include conventions. Entry
-point: gate_freshness_test.py (its TESTS list names these cases).
+freshness self-test corpus. The rule judges the units each DLL is
+built from, bound per owning module: where a tree carries the
+module's generated project, that project decides which sources those
+are; otherwise the module directory's sources and the headers they
+reach judge, and a DLL whose module yields no sources, sources
+directly under src/native, and DLLs whose name does not spell a
+module keep the conservative class bound. A stub repo proves each
+resolution form (a public header through its <nlang/...> path, a
+same-directory private header, a helper outside src/native through a
+relative path) and the exclusion that motivated the rule (a public
+header no native unit includes, which the tools compile and the DLLs
+do not); two cases read the real tree to prove the walker resolves
+the project's own include conventions. Entry point:
+gate_freshness_test.py (its TESTS list names these cases).
 Stdlib only.
 """
 import tempfile
@@ -17,6 +22,21 @@ import gate_freshness
 from gate_freshness_testutil import (
     REPO, REPO_INPUTS, UNREACHED_HEADER, VENDORED_NATIVE_INCLUDES, check,
     expect_usage_error, make_repo, make_tree, run_check, set_mtime, write)
+
+
+def _msbuild_project(tree, target, compiles, refs=()):
+    """A generated-project stub for one native target: ClCompile
+    items plus ProjectReference entries, the shapes the real CMake
+    VS generator emits (absolute Includes, refs relative to the
+    project file)."""
+    items = "".join('<ClCompile Include="%s" />' % item
+                    for item in compiles)
+    items += "".join('<ProjectReference Include="%s" />' % ref
+                     for ref in refs)
+    xml = ('<Project xmlns="http://schemas.microsoft.com/developer/'
+           'msbuild/2003"><ItemGroup>%s</ItemGroup></Project>' % items)
+    return write(tree / "src" / "native" / ("nlang_%s.vcxproj" % target),
+                 xml.encode())
 
 
 def test_compiler_edit_alone_keeps_native_dlls_fresh():
@@ -119,6 +139,210 @@ def test_real_native_units_have_no_unresolved_project_include():
         REPO, gate_freshness.native_sources(REPO))
     check(set(unresolved) <= VENDORED_NATIVE_INCLUDES,
           "quoted includes the native rule cannot resolve: %r" % unresolved)
+
+
+def test_sibling_native_module_edit_keeps_other_modules_fresh():
+    #The bound is per module: an edit to fs's unit stales the fs DLL the
+    #build will relink, not io's, which no dependency graph refreshes.
+    #One bound for the whole class turned every module's own edit into
+    #sibling STALE lines the demanded rebuild can never clear.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        set_mtime(write(repo / "include" / "nlang" / "fs_abi.h"), 100)
+        fs_unit = write(repo / "src" / "native" / "fs" / "fs_native.cpp",
+                        b'#include <nlang/fs_abi.h>\n')
+        set_mtime(fs_unit, 900)
+        set_mtime(write(tree / "native" / "Debug" / "nlang_fs.dll"), 200)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check([f for f in findings if "nlang_io.dll" in f] == [],
+              "a sibling module edit must not stale io: %r" % findings)
+        check(any("nlang_fs.dll" in f and "fs_native.cpp" in f
+                  for f in findings),
+              "no finding names the edited module and its DLL: %r"
+              % findings)
+
+
+def test_unbuilt_native_module_keeps_sibling_dlls_fresh():
+    #A merge rewrites every merged path, and a module that is not a
+    #built artifact of this tree config (the CUDA plugin: never built
+    #into a Windows Debug tree) then stamps the whole class stale with
+    #no build able to clear it -- the 2026-12-01 T2-lite preflight died
+    #on exactly this shape after the third dual-line merge.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        kernels = write(repo / "src" / "native" / "cuda" / "cuda_kernels.h",
+                        b'// launch entries\n')
+        set_mtime(kernels, 900)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check([f for f in findings if ".dll" in f] == [],
+              "a source of an unbuilt module must not stale siblings: %r"
+              % findings)
+
+
+def test_native_dll_without_a_module_falls_back_to_the_class_bound():
+    #An artifact no module directory owns keeps the conservative whole-
+    #class bound: the per-module rule must never leave a DLL unjudged.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        set_mtime(write(tree / "native" / "Debug" / "nlang_odd.dll"), 200)
+        set_mtime(write(repo / "src" / "native" / "math"
+                        / "math_native.cpp"), 900)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(any("nlang_odd.dll" in f for f in findings),
+              "an unknown-owner DLL must carry the class bound: %r"
+              % findings)
+
+
+def test_shared_native_header_stales_every_module():
+    #A source sitting directly under src/native belongs to no module:
+    #it keeps the conservative class bound, reddening every DLL.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        set_mtime(write(repo / "src" / "native" / "fs"
+                        / "fs_native.cpp"), 100)
+        set_mtime(write(tree / "native" / "Debug" / "nlang_fs.dll"), 200)
+        set_mtime(write(repo / "src" / "native" / "native_slots.h"), 900)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        for dll in ("nlang_io.dll", "nlang_fs.dll"):
+            check(any(dll in f and "native_slots.h" in f for f in findings),
+                  "a shared native header must stale %s: %r" % (dll,
+                                                                 findings))
+
+
+def test_generated_project_decides_which_module_sources_are_inputs():
+    #The stub tree carries a generated project naming only the sources
+    #this configuration compiles: a sibling platform's unit rests stamped
+    #from a merge checkout but no build of this tree ever recompiles it,
+    #so it must not age the DLL -- while the compiled unit still must.
+    #The real shape: net's *_posix.cpp files restamped by the 2026-12-01
+    #merge reddened the preflight on Windows trees that do not build them.
+    project = ('<Project xmlns="http://schemas.microsoft.com/developer/'
+               'msbuild/2003"><ItemGroup><ClCompile Include="{unit}" />'
+               '</ItemGroup></Project>')
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        unit = repo / "src" / "native" / "fs" / "fs_windows.cpp"
+        posix = repo / "src" / "native" / "fs" / "fs_posix.cpp"
+        set_mtime(write(unit), 100)
+        set_mtime(write(posix), 100)
+        set_mtime(write(tree / "native" / "Debug" / "nlang_fs.dll"), 200)
+        proj_text = project.replace(
+            "{unit}", unit.as_posix().replace("\\", "/"))
+        set_mtime(write(tree / "src" / "native" / "nlang_fs.vcxproj",
+                        proj_text.encode()), 150)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check([f for f in findings if "nlang_fs.dll" in f] == [],
+              "a source the project does not compile must not stale: %r"
+              % findings)
+        set_mtime(posix, 900)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check([f for f in findings if "nlang_fs.dll" in f] == [],
+              "a restamped non-compiled source must not stale: %r"
+              % findings)
+        set_mtime(unit, 900)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(any("nlang_fs.dll" in f and "fs_windows.cpp" in f
+                  for f in findings),
+              "the compiled unit's edit must stale its DLL: %r" % findings)
+
+
+def test_project_reference_closure_ages_the_dll():
+    #Object libraries ride into the module DLL through ProjectReference
+    #(nlang_tensor_kernels into nlang_tensor is the real shape): the
+    #closure walk must pull the referenced project's compiled sources
+    #into the bound, resolved relative to the project file.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        unit = repo / "src" / "native" / "fs" / "fs_windows.cpp"
+        kernel = repo / "src" / "native" / "fs" / "fs_kernels.cpp"
+        set_mtime(write(unit), 100)
+        set_mtime(write(kernel), 100)
+        set_mtime(write(tree / "native" / "Debug" / "nlang_fs.dll"), 200)
+        set_mtime(_msbuild_project(
+            tree, "fs", [unit.as_posix()],
+            ["nlang_fs_kernels.vcxproj"]), 150)
+        set_mtime(_msbuild_project(
+            tree, "fs_kernels", [kernel.as_posix()]), 150)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check([f for f in findings if "nlang_fs.dll" in f] == [],
+              "fresh closure sources must not stale: %r" % findings)
+        set_mtime(kernel, 900)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(any("nlang_fs.dll" in f and "fs_kernels.cpp" in f
+                  for f in findings),
+              "an object-library source in the closure must age the "
+              "bound: %r" % findings)
+
+
+def test_project_input_outside_src_native_ages_the_dll():
+    #The project names the module's real input graph, which reaches
+    #beyond the module directory: StackDump.cpp rides nlang_net and
+    #the vendored zlib rides nlang_gzip through their projects'
+    #ClCompile items. The bound follows the project, not the glob.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        helper = repo / "src" / "runtime" / "fs_helper.cpp"
+        set_mtime(write(helper), 100)
+        set_mtime(write(tree / "native" / "Debug" / "nlang_fs.dll"), 200)
+        set_mtime(_msbuild_project(
+            tree, "fs", [helper.as_posix()]), 150)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check([f for f in findings if "nlang_fs.dll" in f] == [],
+              "a fresh out-of-tree input must not stale: %r" % findings)
+        set_mtime(helper, 900)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(any("nlang_fs.dll" in f and "fs_helper.cpp" in f
+                  for f in findings),
+              "a project input outside src/native must age the bound: %r"
+              % findings)
+
+
+def test_orphan_module_dll_falls_back_to_the_class_bound():
+    #A DLL spelling a module whose sources are gone (directory
+    #deleted, artifact left in the tree) has an unknown input graph:
+    #the shared under-src/native sources must not guess it narrower
+    #than the whole native class.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        set_mtime(write(tree / "native" / "Debug" / "nlang_fs.dll"), 200)
+        set_mtime(write(repo / "src" / "native" / "native_slots.h"), 100)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check([f for f in findings if "nlang_fs.dll" in f] == [],
+              "a fresh class must not stale the orphan: %r" % findings)
+        set_mtime(repo / "src" / "native" / "io" / "io_native.cpp", 900)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(any("nlang_fs.dll" in f and "io_native.cpp" in f
+                  for f in findings),
+              "a sibling module edit must age the orphan on the class "
+              "bound: %r" % findings)
+
+
+def test_dll_name_without_the_module_prefix_keeps_the_class_bound():
+    #An artifact whose name does not spell a module at all (no
+    #nlang_ prefix) is judged by the class bound too: an unknown
+    #input graph is never guessed narrower than the whole native
+    #class -- nlang_odd below still spells a module name.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        set_mtime(write(tree / "native" / "Debug" / "web.dll"), 200)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check([f for f in findings if "web.dll" in f] == [],
+              "a fresh class must not stale the unnamed DLL: %r"
+              % findings)
+        set_mtime(repo / "src" / "native" / "io" / "io_native.cpp", 900)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(any("web.dll" in f for f in findings),
+              "the class bound must age an unspellable DLL: %r"
+              % findings)
 
 
 def test_repo_without_native_units_is_a_usage_error():

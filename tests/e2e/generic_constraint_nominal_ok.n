@@ -8,10 +8,10 @@ interface Comparable<T> {
     public bool less(T other);
 }
 class Doc implements IPrint {
-    public void printIt() { }
+    public override void printIt() { }
 }
 class Num implements Comparable<int> {
-    public bool less(int other) { return false; }
+    public override bool less(int other) { return false; }
 }
 class A {
     public int tag() { return 1; }

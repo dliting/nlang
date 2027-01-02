@@ -53,6 +53,11 @@ const char* CompileLogger::LOG_LEVEL_NAMES[CLL_COUNT] =
 	"" //more
 };
 
+//Definition of the pure virtual destructor: a pure virtual function cannot
+//carry a body in its class definition ([class.pure]), and base-subobject
+//destruction in derived destructors calls it, so the definition must exist.
+CompileLogger::~CompileLogger() {}
+
 void CompileLogger::Log(CompileLogLevel level, const char* szFormat, ...)
 {
 	va_list ap;
@@ -90,22 +95,21 @@ void CompileLogger::VLog(CompileLogLevel level,
 CompileLogItem::CompileLogItem(CompileLogLevel level,
 	ISourceLocation* pLocation, const char* szMessage) :
 	m_Level(level),
-	m_pLocation(pLocation),
+	m_upLocation(pLocation),
 	m_upMessage(std::make_unique<std::string>(szMessage))
 {
 }
 
 CompileLogItem::~CompileLogItem()
 {
-	delete m_pLocation;
-	// m_upMessage is now unique_ptr - auto-deleted
+	// m_upLocation and m_upMessage are unique_ptr - auto-deleted
 }
 
 std::string CompileLogItem::FullMessage() const
 {
 	NLANG_ASSERT(m_Level < CLL_COUNT);
 	std::stringstream ss;
-	ss << MakeLogHeader(m_Level, m_pLocation) << *m_upMessage;
+	ss << MakeLogHeader(m_Level, m_upLocation.get()) << *m_upMessage;
 	return ss.str();
 }
 
@@ -122,17 +126,19 @@ ListCompileLogger::~ListCompileLogger()
 
 void ListCompileLogger::clear()
 {
-	for (auto pItem : *m_upItems)
-		delete pItem;
+	//v0.16.27: the items hold unique_ptr — clear() releases them all.
 	m_upItems->clear();
 }
 
 void ListCompileLogger::WriteLog(CompileLogLevel level,
 	const ISourceLocation* pLocation, const char* szMessage)
 {
-	ISourceLocation* pLocCopy = pLocation ? pLocation->Clone().release() : nullptr;
-	CompileLogItem* pItem = new CompileLogItem(level, pLocCopy, szMessage);
-	m_upItems->push_back(pItem);
+	//v0.16.27 pattern B: the location clone and the item are held
+	//uniquely until the list adopts them — the item ctor's raw hand-off
+	//is the public-signature face, so the clone releases into it.
+	auto upLoc = pLocation ? pLocation->Clone() : nullptr;
+	m_upItems->push_back(std::make_unique<CompileLogItem>(
+		level, upLoc.release(), szMessage));
 }
 
 

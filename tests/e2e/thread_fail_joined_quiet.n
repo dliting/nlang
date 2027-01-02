@@ -12,7 +12,7 @@ int main() {
     try {
         thread.join(t);
     } catch (Exception e) {
-        io.print("caught");
+        io.printLine("caught");
     }
     return 0;
 }

@@ -72,23 +72,26 @@ static SnLiteralExpr* CloneLiteralDefault(SnLiteralExpr& lit)
 SnExpression* ExprResolveAccessor::CloneOperatorDefault(
 	SnBinaryExpr& src)
 {
-	auto* pLeft = CloneConstantDefaultExpr(src.Left());
-	if (src.Left() && !pLeft)
+	//v0.16.27 pattern C/B: hold the first clone uniquely so a failed
+	//sibling clone frees it through RAII instead of the hand-rolled
+	//delete, and keep the assembled copy owned until the handoff.
+	auto upLeft = std::unique_ptr<SnExpression>(
+		CloneConstantDefaultExpr(src.Left()));
+	if (src.Left() && !upLeft)
 		return nullptr;
 	auto* pRight = CloneConstantDefaultExpr(src.Right());
 	if (src.Right() && !pRight)
-	{
-		delete pLeft;
 		return nullptr;
-	}
-	SnBinaryExpr* pCopy = src.Right()
-		? new SnBinaryExpr(src.Op(), pLeft, pRight, *src.Location())
-		: new SnBinaryExpr(src.Op(), pLeft, *src.Location());
+	auto upCopy = src.Right()
+		? std::make_unique<SnBinaryExpr>(src.Op(), upLeft.release(),
+			pRight, *src.Location())
+		: std::make_unique<SnBinaryExpr>(src.Op(), upLeft.release(),
+			*src.Location());
 	if (auto* pSrcType = src.EvalDataType())
-		pCopy->EvalDataType(pSrcType);
+		upCopy->EvalDataType(pSrcType);
 	if (src.ContainFlags(NF_Resolved))
-		pCopy->AddFlags(NF_Resolved);
-	return pCopy;
+		upCopy->AddFlags(NF_Resolved);
+	return upCopy.release();
 }
 
 //Deep copy of one constant-expression default for a member clone: the
@@ -189,26 +192,26 @@ SnExpression* ExprResolveAccessor::CloneConstantReferenceDefault(
 SnMemberExpr* ExprResolveAccessor::CloneMemberReferenceDefault(
 	SnMemberExpr& src)
 {
-	auto* pOuterCopy = src.Outer()
-		? CloneConstantDefaultExpr(src.Outer()) : nullptr;
-	if (src.Outer() && !pOuterCopy)
+	//v0.16.27 pattern C/B: the outer clone is held uniquely across the
+	//inner validation, and the assembled copies stay owned until the
+	//member-expression handoff — the failure delete is gone.
+	auto upOuterCopy = std::unique_ptr<SnExpression>(
+		src.Outer() ? CloneConstantDefaultExpr(src.Outer()) : nullptr);
+	if (src.Outer() && !upOuterCopy)
 		return nullptr;
 	auto* pInner = src.Inner();
 	if (!pInner || pInner->Kind() != NK_IdentifierExpr)
-	{
-		delete pOuterCopy;
 		return nullptr;
-	}
 	auto& inner = static_cast<SnIdentifierExpr&>(*pInner);
-	auto* pInnerCopy = new SnIdentifierExpr(
+	auto upInnerCopy = std::make_unique<SnIdentifierExpr>(
 		new std::string(inner.Name()), *inner.Location());
 	if (inner.IsResolved())
-		ResolveFieldExprAs(*pInnerCopy, inner.Field());
-	auto* pCopy = new SnMemberExpr(
-		pOuterCopy, pInnerCopy, *src.Location());
+		ResolveFieldExprAs(*upInnerCopy, inner.Field());
+	auto upCopy = std::make_unique<SnMemberExpr>(
+		upOuterCopy.release(), upInnerCopy.release(), *src.Location());
 	if (src.IsResolved())
-		ResolveFieldExprAs(*pCopy, src.Field());
-	return pCopy;
+		ResolveFieldExprAs(*upCopy, src.Field());
+	return upCopy.release();
 }
 
 } //namespace nlang

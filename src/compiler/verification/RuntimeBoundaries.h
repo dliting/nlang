@@ -1,6 +1,8 @@
 #pragma once
 #include "ArrayGoals.h"
+#include "StringListGoals.h"
 #include "MutexGoals.h"
+#include "FieldMapGoals.h"
 #include <algorithm>
 #include <nlang/compiler/TranslationUnit.h>
 #include <nlang/compiler/ScriptLocation.h>
@@ -128,6 +130,9 @@ void CallStatement(G& g, State& state, SnInvokeStmt& stmt)
     auto* expr = stmt.Expr();
     if (expr && IoInput(g, state, *expr)) return;
     if (auto* member = dynamic_cast<SnMemberExpr*>(expr)) {
+        //v0.16.34 sec4: the add face on a created list advances its
+        //length row; other member statements stay unmodeled below.
+        if (ListAddFace(g, state, *member)) return;
         if (auto* op = MutexOperation(state, *member)) {
             BoundaryAssumption event{Source(*op), "concurrent.Mutex." + op->Callee()->Name(), {}};
             // Both acquisition and release invalidate all previous observations.

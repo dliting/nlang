@@ -9,7 +9,7 @@ interface IGreeter
 
 class Impl implements IGreeter
 {
-    public string greet() { return "hello"; }
+    public override string greet() { return "hello"; }
 }
 
 class Cell

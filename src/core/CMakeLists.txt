@@ -21,6 +21,7 @@ add_library(nlang_core
     ModuleLoaderRecordsClasses.cpp
     ModuleLoaderRecordsStructs.cpp
     ModuleLoaderRecordsConstraints.cpp
+    ModuleLoaderRecordsSummary.cpp
     ModuleLoaderValidation.cpp
     LineTable.cpp
     ModuleSaver.cpp

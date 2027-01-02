@@ -1,0 +1,8 @@
+// @ensures names the return value as `result`; a void function has none.
+@ensures(result == 0)
+void touch() {
+}
+int main() {
+    touch();
+    return 0;
+}

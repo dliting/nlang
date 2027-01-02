@@ -58,9 +58,9 @@ int main() {
     string base = "http://127.0.0.1:" + srv.localPort().toString();
 
     HttpResponse res = http.client.get(base + "/world");
-    io.print(res.statusCode.toString() + " " + res.bodyText());
+    io.printLine(res.statusCode.toString() + " " + res.bodyText());
     HttpResponse echoed = http.client.post(base + "/echo", "round trip");
-    io.print(echoed.bodyText());
+    io.printLine(echoed.bodyText());
     srv.close();
     if (res.statusCode == 200 && echoed.bodyText() == "echo: round trip") {
         return 23;
@@ -122,7 +122,7 @@ int main() {
 | `remove(name)` | 丢弃`name`的全部值。 |
 | `has(name)` | 名字是否存在，无论其值为何。 |
 | `names()` | 不重复的名字，各按首次写入的拼写。 |
-| `count()` | 名字/值条目数。 |
+| `length()` | 名字/值条目数。 |
 | `copy()` | 独立映射——客户端每次尝试用一个，重定向便无法留下被改写过的头。 |
 
 `set`与`add`在名字或值含有裸回车符或换行符时抛`HttpException`，因为任一个都会把头部在线切成两段。对端把多值头折成一行（`Accept: gzip, deflate`）时由你自己拆：解析器按发送原样交回值，`HttpParser.splitTokens(value)`按逗号拆开。
@@ -343,7 +343,7 @@ int main() {
     wg.wait();
     cli.close();
     srv.close();
-    if (Tally.fail.load() == 0) { io.print("done " + Tally.ok.load().toString()); return 23; }
+    if (Tally.fail.load() == 0) { io.printLine("done " + Tally.ok.load().toString()); return 23; }
     return 1;
 }
 ```
@@ -361,7 +361,7 @@ int main() {
 | `http.client.get(url, timeoutMs = 0)` | `GET`，响应正文缓冲。 |
 | `http.client.post(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `POST`，`body`按UTF-8编码。 |
 | `http.client.put(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `PUT`，`body`按UTF-8编码。 |
-| `http.client.del(url, timeoutMs = 0)` | `DELETE`——自由函数取名`del`，因为`delete`是关键字。 |
+| `http.client.del(url, timeoutMs = 0)` | `DELETE`——自由函数行把动词拼作`del`，与get/post/put行统一（这一拼写背后没有保留字）。 |
 | `http.client.request(req, timeoutMs = 0)` | 任意请求，缓冲。 |
 | `http.client.defaultClient()` | 其余函数共用的客户端，首次调用时创建。通过它配置（`defaultHeaders`、各超时、`maxRedirects`、`maxConnsPerHost`），或把你自己的客户端赋给`HttpClient.shared`。 |
 

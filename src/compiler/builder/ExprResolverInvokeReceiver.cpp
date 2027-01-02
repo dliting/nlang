@@ -47,14 +47,16 @@ bool OuterIsNamespaceQualifier(SnExpression *pOuter)
 
 } //namespace
 
-//0.9.10 D2.4: a receiver expression that names a type (class /
-//interface / enum) — that form selects the static namespace.
-//Spellings: a bare identifier (spec D2.1) and, since 0.13.1a Task 3,
-//the explicit instantiation `Pair<int, string>` — the probe-created
-//SnGenericTypeExpr resolves through Access(SnGenericTypeExpr&) to the
-//synthetic class decl, so Field() carries NK_ClassDecl exactly like the
-//bare spelling. A package-qualified type receiver (`lib.Util.f(...)`)
-//does not resolve and stays a documented limitation.
+//0.9.10 D2.4: a receiver expression that names a type (class / struct /
+//interface / enum) — that form selects the static namespace; a struct
+//carries instance fields like a class, so its type name is the same
+//receiver-only shape (v0.15.0.f2 H3). Spellings: a bare identifier
+//(spec D2.1) and, since 0.13.1a Task 3, the explicit instantiation
+//`Pair<int, string>` — the probe-created SnGenericTypeExpr resolves
+//through Access(SnGenericTypeExpr&) to the synthetic class decl, so
+//Field() carries NK_ClassDecl exactly like the bare spelling. A
+//package-qualified type receiver resolves too: `lib.Util.f(...)` and
+//`lib.Point.x` reach the imported decl through the member field.
 bool ReceiverNamesType(SnExpression *pOuter)
 {
 	if (!pOuter)
@@ -65,6 +67,7 @@ bool ReceiverNamesType(SnExpression *pOuter)
 		return false;
 	auto *pField = static_cast<SnFieldExpr*>(pOuter)->Field();
 	return pField && (pField->Kind() == NK_ClassDecl
+		|| pField->Kind() == NK_StructDecl
 		|| pField->Kind() == NK_InterfaceDecl
 		|| pField->Kind() == NK_EnumDecl);
 }
@@ -184,7 +187,8 @@ bool ExprResolveAccessor::ApplyReceiverNamespaceFilter(
 	auto *pOuter = pMember->Outer();
 	if (OuterIsNamespaceQualifier(pOuter))
 		return true;
-	if (rpField->Kind() == NK_ClassField
+	if ((rpField->Kind() == NK_ClassField
+			|| rpField->Kind() == NK_StructField)
 		&& !IsInterfaceConstantField(*rpField))
 		return ApplyReceiverFieldNamespace(idExpr, rpField, pOuter,
 			m_Env);
@@ -295,6 +299,7 @@ bool ExprResolveAccessor::RejectTypeNameInstanceCall(SnInvokeExpr &snInvoke,
 		return false;
 	auto *pOuterField = static_cast<SnIdentifierExpr*>(pOuter)->Field();
 	if (!(pOuterField && (pOuterField->Kind() == NK_ClassDecl
+		|| pOuterField->Kind() == NK_StructDecl
 		|| pOuterField->Kind() == NK_InterfaceDecl
 		|| pOuterField->Kind() == NK_EnumDecl)))
 		return false;

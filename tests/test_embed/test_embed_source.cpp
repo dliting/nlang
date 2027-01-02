@@ -12,7 +12,14 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <io.h>
+#ifdef _WIN32
+#include <io.h>   //_dup/_dup2/_close (Windows CRT)
+#else
+#include <unistd.h>  //dup/dup2/close (POSIX)
+#define _dup   dup
+#define _dup2  dup2
+#define _close close
+#endif
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -203,7 +210,7 @@ private:
 };
 
 //--- Interpreter source entry (spec §6) --------------------------------
-//§6.1（io.print，依赖 native 接线）在 Task 4 落地——Task 3 的用例均
+//§6.1（io.printLine，依赖 native 接线）在 Task 4 落地——Task 3 的用例均
 //不依赖 native 解析，build-dev 与全新树行为一致。
 
 static void TestRunSourceTopLevelReturn() {           //§6.2
@@ -271,16 +278,16 @@ static void TestDeployDirHasNoLegacyPackage() {
     PASS();
 }
 
-//§6.1 从 Task 3 移到这里：io.print 依赖 native 解析，接线在 Step 3
+//§6.1 从 Task 3 移到这里：io.printLine 依赖 native 解析，接线在 Step 3
 //才落——放在 Task 3 会在 D6 之前留下一个必然失败的用例。
 static void TestRunSourceBoilerplateFree() {          //§6.1
     TEST(TestRunSourceBoilerplateFree);
     Interpreter itp;
     itp.addImportDir(EMBED_DEPLOY_DIR);
     OutputSink sink; InstallSink(itp, sink);
-    const int rc = itp.runSource("import io; io.print(6*7);");
+    const int rc = itp.runSource("import io; io.printLine(6*7);");
     CHECK(rc == 0, "no top-level return -> exit 0");
-    CHECK(sink.out.find("42") != std::string::npos, "io.print output");
+    CHECK(sink.out.find("42") != std::string::npos, "io.printLine output");
     PASS();
 }
 
@@ -291,7 +298,7 @@ static void TestV1LoadPathNativeWiring() {            //§6.13（D6 回归）
     itp.load(EMBED_IO_NCU);       //io_demo imports the stdlib io module
     OutputSink sink; InstallSink(itp, sink);
     CHECK(itp.run() == 0, "v1 load+run still works");
-    //emitBoth uses io.print/io.eprint at runtime: closure (io.npkg)
+    //emitBoth uses io.printLine/io.eprintLine at runtime: closure (io.npkg)
     //and native (nlang_io.dll) must both resolve from the search dirs,
     //not from beside the test exe.
     Value r = itp.call("io_demo.emitBoth", {});
@@ -318,7 +325,7 @@ static void TestPartialOutputHandlerFallsBackToStderr() {
         FdCapture capture(2, errFile);
         CHECK(capture.ok(), "redirect stderr to file");
         const int rc = itp.runSource(
-            "import io; io.print(\"to-out\"); io.eprint(\"to-err\");");
+            "import io; io.printLine(\"to-out\"); io.eprintLine(\"to-err\");");
         CHECK(rc == 0, "script runs");
     }   //guard：先冲刷再恢复 fd 2
     CHECK(sink.out.find("to-out") != std::string::npos,
@@ -344,7 +351,7 @@ static void TestPartialOutputHandlerFallsBackToStdout() {
         FdCapture capture(1, outFile);
         CHECK(capture.ok(), "redirect stdout to file");
         const int rc = itp.runSource(
-            "import io; io.print(\"to-out\"); io.eprint(\"to-err\");");
+            "import io; io.printLine(\"to-out\"); io.eprintLine(\"to-err\");");
         CHECK(rc == 0, "script runs");
         CHECK(ReadFileText(outFile).find("to-out") != std::string::npos,
             "per-write flush lands bytes before channel restore");
@@ -360,7 +367,7 @@ static void TestRunFileRealPathNames() {              //§6.3
     TEST(TestRunFileRealPathNames);
     ScratchDir dir;
     const fs::path demo = dir.path / "demo.n";
-    WriteText(demo, "import io; io.print(11); return 5;");
+    WriteText(demo, "import io; io.printLine(11); return 5;");
     Interpreter itp;
     itp.addImportDir(EMBED_DEPLOY_DIR);
     OutputSink sink; InstallSink(itp, sink);
@@ -527,7 +534,7 @@ static void TestHostFunctionInAdHocScript() {         //§6.8
     itp.addImportDir(EMBED_DEPLOY_DIR);
     OutputSink sink; InstallSink(itp, sink);
     const int rc = itp.runSource(
-        "import io;\nimport hostfns_lib;\nio.print(hostfns_lib.now());");
+        "import io;\nimport hostfns_lib;\nio.printLine(hostfns_lib.now());");
     CHECK(rc == 0, "host function + stdlib io in one ad-hoc script");
     CHECK(sink.out.find("41") != std::string::npos, "host fn output");
     PASS();
@@ -539,9 +546,9 @@ static void TestStdlibFromImportDir() {               //§6.9（D7＋native）
     itp.addImportDir(EMBED_DEPLOY_DIR);
     OutputSink sink; InstallSink(itp, sink);
     const int rc = itp.runSource(
-        "import math;\nimport io;\nio.print(math.absi(-5));");
+        "import math;\nimport io;\nio.printLine(math.absi(-5));");
     CHECK(rc == 0, "stdlib imports resolve, exit 0");
-    //Exact match: io.print appends one newline (probe-pinned bytes
+    //Exact match: io.printLine appends one newline (probe-pinned bytes
     //35 0a) — a bare find("5") would also hit "-5"/15/25 outputs.
     CHECK(sink.out == "5\n", "math.absi output");
     PASS();
@@ -553,9 +560,9 @@ static void TestConvenienceRunScript() {              //§6.10
     opts.importDirs.push_back(EMBED_DEPLOY_DIR);
     OutputSink sink;
     opts.out = [&sink](const char* text) { sink.out += text; };
-    CHECK(runScript("import io; io.print(2); return 7;", opts) == 7,
+    CHECK(runScript("import io; io.printLine(2); return 7;", opts) == 7,
         "runScript returns the exit code");
-    //Exact match: one deterministic print; io.print newline pinned at
+    //Exact match: one deterministic print; io.printLine newline pinned at
     //35 0a by the Task 7 probe.
     CHECK(sink.out == "2\n", "redirected output");
 
@@ -587,7 +594,7 @@ static void TestConveniencePartialChannels() {
         FdCapture capture(1, outFile);
         CHECK(capture.ok(), "redirect stdout to file");
         const int rc = runScript(
-            "import io; io.print(\"to-out\"); io.eprint(\"to-err\");",
+            "import io; io.printLine(\"to-out\"); io.eprintLine(\"to-err\");",
             opts);
         CHECK(rc == 0, "script runs");
         CHECK(ReadFileText(outFile).find("to-out") != std::string::npos,
@@ -743,9 +750,9 @@ static void TestPreludeAlongsideStdlibImports() {
     Interpreter itp;
     itp.addImportDir(EMBED_DEPLOY_DIR);
     OutputSink sink; InstallSink(itp, sink);
-    const int rc = itp.runSource("import io;\nio.print(\"prelude-ok\");");
+    const int rc = itp.runSource("import io;\nio.printLine(\"prelude-ok\");");
     CHECK(rc == 0, "stdlib import resolves with the prelude in place");
-    CHECK(sink.out == "prelude-ok\n", "io.print output unchanged");
+    CHECK(sink.out == "prelude-ok\n", "io.printLine output unchanged");
     PASS();
 }
 
@@ -760,7 +767,7 @@ static void TestPreludeExplicitImportIdempotent() {
     try {
         rc = itp.runSource(
             "import lang;\nimport containers;\nimport io;\n"
-            "io.print(\"prelude-ok\");");
+            "io.printLine(\"prelude-ok\");");
     } catch (const LoadError& e) {
         CHECK(false, std::string("explicit prelude import threw: ") +
             e.what());

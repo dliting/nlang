@@ -261,7 +261,7 @@ void test_field_init_ctor_interaction()
         "    public Point(int a) { x = a; }\n"
         "}\n"
         "int main() {\n"
-        "    Point p(9);\n"
+        "    Point p = Point(9);\n"
         "    if (p.x != 9) return 1;\n"
         "    if (p.y != 4) return 2;\n"
         "    Point q;\n"

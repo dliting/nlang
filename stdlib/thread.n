@@ -18,12 +18,12 @@ native void join(Thread t);
 
 // Non-blocking failure probes. isFailed reports whether the target
 // finished with an uncaught exception (false while running and after a
-// clean finish); it never marks the failure as observed. failure
+// clean finish); it never marks the failure as observed. getFailure
 // returns the failed task's original exception object — the same
 // instance join rethrows — or null when the target has not failed, and
 // the retrieval counts as observation (no run-end report for it).
 native bool isFailed(Thread t);
-native Exception failure(Thread t);
+native Exception getFailure(Thread t);
 
 // Cooperative cancellation. cancel asks the target to stop at its next
 // safe point and reports whether the request was accepted (false when

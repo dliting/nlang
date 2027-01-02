@@ -33,9 +33,6 @@ BuildEnvironment::BuildEnvironment(const BuildParams& params,
 	m_Params(params), m_Logger(logger), m_pCurrModule(nullptr),
 	m_upRegistry(std::make_unique<ModuleRegistry>()),
 	m_upLibraryIndex(std::make_unique<langservice::SymbolIndex>())
-#ifdef NLANG_ENABLE_LLVM
-	, m_pCurrMetaModule(nullptr)
-#endif
 {
 	ClearFlags();
 	if (!m_Params.m_sStdLibDir.empty())
@@ -45,9 +42,8 @@ BuildEnvironment::BuildEnvironment(const BuildParams& params,
 BuildEnvironment::~BuildEnvironment()
 {
 	// m_upBackend is now unique_ptr - auto-deleted
-#ifdef NLANG_ENABLE_LLVM
-	delete m_pCurrMetaModule;
-#endif
+	// v0.16.27: the LLVM meta module (flag-gated) is unique_ptr too —
+	// released with the member; the hand delete is gone.
 }
 
 void BuildEnvironment::Backend(VmBackend* p)
@@ -470,7 +466,9 @@ void BuildEnvironment::CurrModule(Module &module)
 	m_pCurrModule = &module;
 #ifdef NLANG_ENABLE_LLVM
 	auto sName = m_pCurrModule->Name().ToString();
-	m_pCurrMetaModule = new llvm::Module(sName, MetaContext());
+	//v0.16.27: the unique_ptr assignment releases a prior module —
+	//repeated CurrModule calls used to overwrite the only owner and leak.
+	m_upCurrMetaModule = std::make_unique<llvm::Module>(sName, MetaContext());
 #endif
 }
 

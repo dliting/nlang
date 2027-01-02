@@ -16,6 +16,6 @@ int main() {
     if (widenLong != 7) { return 3; }
     double widenDouble = n as double;
     if (widenDouble != 7.0) { return 4; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

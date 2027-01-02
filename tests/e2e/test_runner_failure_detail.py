@@ -71,21 +71,57 @@ _NCC_STUB_SLEEP = (
 #returned.
 _NCC_BODY_UNSPAWNABLE = 'a text file where ncc belongs\n'
 
+#The POSIX twins: the runner spawns the tool directly, so the stub is a
+#shell script with the execute bit instead of a .cmd batch file. Argument
+#positions match the compile line `ncc build <src> -o <out> -I <dir>`.
+_NCC_STUB_REJECT_SH = (
+    '#!/bin/sh\n'
+    'code=$(head -n 1 "$2" | tr -d "\\r")\n'
+    'echo "ncc: rejected $(basename "$2")" >&2\n'
+    '[ "$code" = "0" ] || exit "$code"\n'
+    'printf "%s\\n" "$code" > "$4"\n'
+    'exit "$code"\n')
+_NVM_STUB_SH = (
+    '#!/bin/sh\n'
+    'code=$(head -n 1 "$1" | tr -d "\\r")\n'
+    'exit "$code"\n')
+_NDB_STUB_SH = '#!/bin/sh\nexit 0\n'
+_NCC_STUB_SLEEP_SH = (
+    '#!/bin/sh\n'
+    '[ -z "$NLANG_STUB_SLEEP" ] || sleep "$NLANG_STUB_SLEEP"\n'
+    'exit 0\n')
 
-def _make_stub_tools(root, ncc_body=_NCC_STUB_REJECT, ncc_name='ncc.cmd'):
+_IS_POSIX = os.name != 'nt'
+_DEFAULT_SLEEP_BODY = (_NCC_STUB_SLEEP if not _IS_POSIX else _NCC_STUB_SLEEP_SH)
+_STUB_NAME = 'ncc.cmd' if not _IS_POSIX else 'ncc'
+_DEFAULT_NCC_BODY = (_NCC_STUB_REJECT if not _IS_POSIX
+                     else _NCC_STUB_REJECT_SH)
+
+
+def _make_stub_tools(root, ncc_body=None, ncc_name=_STUB_NAME):
     """Stub tool tree in the build-root layout the stale guards read: the
     tools are written fresh, so they outrank every repository source, and
     the one generated project gets its package last, so the package guard
     sees a package newer than ncc and the stdlib sources alike. `ncc_name`
     picks the stub compiler's file name, which is how a case puts a
     non-executable file at the tool's path."""
+    if ncc_body is None:
+        ncc_body = _DEFAULT_NCC_BODY
+    if _IS_POSIX:
+        mv_stub, db_stub = _NVM_STUB_SH, _NDB_STUB_SH
+    else:
+        mv_stub, db_stub = _NVM_STUB, _NDB_STUB
     tools = {}
-    for tool, body in (('ncc', ncc_body), ('nvm', _NVM_STUB),
-                       ('ndb', _NDB_STUB)):
-        name = ncc_name if tool == 'ncc' else f'{tool}.cmd'
+    for tool, body in (('ncc', ncc_body), ('nvm', mv_stub),
+                       ('ndb', db_stub)):
+        name = ncc_name if tool == 'ncc' else (
+            tool if _IS_POSIX else f'{tool}.cmd')
         path = root / 'src' / 'tools' / tool / 'Release' / name
         path.parent.mkdir(parents=True)
         path.write_text(body, encoding='utf-8')
+        if _IS_POSIX and tool != 'ncc' or (
+                _IS_POSIX and ncc_name == 'ncc'):
+            path.chmod(0o755)
         tools[tool] = str(path)
     project = root / 'stdlib' / 'io.nproj'
     project.parent.mkdir(parents=True)
@@ -168,8 +204,8 @@ def _main_run(monkeypatch, capsys, tmp_path, entry, *, ncc_body=None,
     (None leaves it absent -- the uncalibrated path, which kills at the
     watchdog rather than at the budget)."""
     tools = _make_stub_tools(tmp_path / 'stub_build_root',
-                             ncc_body=ncc_body or _NCC_STUB_REJECT,
-                             ncc_name=ncc_name or 'ncc.cmd')
+                             ncc_body=ncc_body or _DEFAULT_NCC_BODY,
+                             ncc_name=ncc_name or _STUB_NAME)
     manifest = tmp_path / 'stub_manifest.txt'
     row = f'{entry} {expected}'
     if reject_pin is not None:
@@ -313,7 +349,7 @@ def test_multi_module_compile_timeout_counts_one_failure(
                                 {'mod_a': 0, 'mod_b': 0})
     record = tmp_path / 'measure_rows.txt'
     lines, code = _main_run(
-        monkeypatch, capsys, tmp_path, entry, ncc_body=_NCC_STUB_SLEEP,
+        monkeypatch, capsys, tmp_path, entry, ncc_body=_DEFAULT_SLEEP_BODY,
         sleep_ticks=5,
         table_fmt='# stub gate table\n'
                   'e2e-Debug {name} 1.00 1 e2e-serial - stub entry row\n',
@@ -351,7 +387,7 @@ def test_multi_module_timeout_on_expected_rejection_still_counts_once(
     entry = _make_module_corpus(request, _MODULE_PREFIX,
                                 {'mod_a': 0, 'mod_b': 0})
     lines, code = _main_run(
-        monkeypatch, capsys, tmp_path, entry, ncc_body=_NCC_STUB_SLEEP,
+        monkeypatch, capsys, tmp_path, entry, ncc_body=_DEFAULT_SLEEP_BODY,
         sleep_ticks=5, expected='compile_error', reject_pin='ncc: rejected',
         table_fmt='# stub gate table\n'
                   'e2e-Debug {name} 1.00 1 e2e-serial - stub entry row\n')

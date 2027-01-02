@@ -36,6 +36,6 @@ int main() {
     int got = a.get();
     thread.join(tw);
     thread.join(tl);
-    io.print(winner.toString() + " " + got.toString());
+    io.printLine(winner.toString() + " " + got.toString());
     return 0;
 }

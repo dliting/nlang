@@ -375,7 +375,7 @@ archives; native dynamic libraries are carried either loose
 alongside or as archive members (§29.3). Both forms are addressed
 by the same module paths. A function implemented
 outside NLang is declared with the `native` keyword
-(`native void print(string s);`) — such a declaration carries only
+(`native void printLine(string s);`) — such a declaration carries only
 the signature and documentation, with no body; an ordinary function
 without `native` is a readable, editable NLang implementation. A
 library may contain both (a hybrid library, as in Python/Java/C#).

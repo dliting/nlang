@@ -201,13 +201,18 @@ void StatementResolveAccessor::InjectIntoCtor(SnFunction &ctor,
 		if (!pClone)
 			continue;	//non-foldable: the declaration check reports it
 		const ISourceLocation &loc = *pClone->Location();
-		auto *pThis = new SnThisExpr(loc);
-		auto *pName = new SnIdentifierExpr(
+		//v0.16.27 pattern B: hold each synthesized link uniquely until
+		//its consumer's ctor runs — a failure anywhere in the chain
+		//frees what it built; the insert releases the last link.
+		auto upThis = std::make_unique<SnThisExpr>(loc);
+		auto upName = std::make_unique<SnIdentifierExpr>(
 			new std::string(pField->Name()), loc);
-		auto *pMember = new SnMemberExpr(pThis, pName, loc);
-		auto *pAssign = new SnAssignStmt(pMember, pClone, loc);
-		pAssign->AddFlags(NF_Generated);
-		body.InsertChild(pos, pAssign);
+		auto upMember = std::make_unique<SnMemberExpr>(
+			upThis.release(), upName.release(), loc);
+		auto upAssign = std::make_unique<SnAssignStmt>(
+			upMember.release(), pClone, loc);
+		upAssign->AddFlags(NF_Generated);
+		body.InsertChild(pos, upAssign.release());
 	}
 }
 
@@ -246,14 +251,17 @@ void StatementResolveAccessor::InjectClassFieldInitializers(SnClassDecl &sn)
 
 	//No user constructor: synthesize the public zero-arg form so
 	//`Cfg()`, `Cfg{}` and `new Cfg()` all reach the defaults.
-	auto *pSynth = new SnFunction(FA_Public, NF_NONE, nullptr,
+	//v0.16.27 pattern B: the synthesized ctor is held uniquely across
+	//its body build and the field injection; the member-list push
+	//hands it over.
+	auto upSynth = std::make_unique<SnFunction>(FA_Public, NF_NONE, nullptr,
 		new std::string(sn.Name()), UniquePtrList<SnFormalParam>(),
 		*sn.Location());
-	pSynth->AddFlags(NF_Generated);
-	pSynth->Body(new SnParagraph(UniquePtrList<SnStatement>(),
+	upSynth->AddFlags(NF_Generated);
+	upSynth->Body(new SnParagraph(UniquePtrList<SnStatement>(),
 		*sn.Location()));
-	InjectIntoCtor(*pSynth, initFields);
-	sn.Members().push_back(pSynth);
+	InjectIntoCtor(*upSynth, initFields);
+	sn.Members().push_back(upSynth.release());
 }
 
 } //namespace nlang

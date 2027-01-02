@@ -19,6 +19,6 @@ int main() {
             }
         }
     }
-    io.print("shot=" + rc);
+    io.printLine("shot=" + rc);
     return rc;
 }

@@ -33,12 +33,12 @@ int main() {
     if (mix != 1099511627776) { bad = bad + 1; }
     long wideKeep = ~0 & 1099511627876;   // 2^40 + 100, literal auto-widens
     if (wideKeep != 1099511627876) { bad = bad + 1; }
-    // enum member literals evaluate as int32 (spec D2); enum-typed variables
-    // are rejected by the gate, same as shift (probe temp/bitwise_probe/enum_shift.n)
-    if ((Color.Blue & Color.Green) != 0) { bad = bad + 1; }
-    if ((Color.Blue | Color.Red) != 5) { bad = bad + 1; }
-    if ((Color.Red ^ Color.Blue) != 5) { bad = bad + 1; }
-    if ((Color.Red & 3) != 1) { bad = bad + 1; }
+    // enum values are distinct types: bitwise operands take an explicit
+    // cast first; the underlying int32 table is unchanged.
+    if (((Color.Blue as int) & (Color.Green as int)) != 0) { bad = bad + 1; }
+    if (((Color.Blue as int) | (Color.Red as int)) != 5) { bad = bad + 1; }
+    if (((Color.Red as int) ^ (Color.Blue as int)) != 5) { bad = bad + 1; }
+    if (((Color.Red as int) & 3) != 1) { bad = bad + 1; }
     // precedence grouping (C family): & tighter than ^ tighter than |
     if ((3 ^ 1 & 2) != 3) { bad = bad + 1; }   // 3^(1&2)=3, not (3^1)&2=2
     if ((1 | 2 ^ 3) != 1) { bad = bad + 1; }   // 1|(2^3)=1, not (1|2)^3=0

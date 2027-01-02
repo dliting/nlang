@@ -79,8 +79,12 @@ int main(int argc, char **argv)
     nlang::BuildParams params;
     nlang::ListCompileLogger logger;
     nlang::BuildEnvironment env(params, logger);
-    nlang::TheAST().Clear();
-    nlang::TheAST().BuildFromRuntime(env);
+    //v0.16.29 stack form (design §1.3): a local tree under a
+    //CurrentTreeGuard replaces the process singleton — literal
+    //construction resolves against the guarded tree.
+    nlang::SyntaxTree tree;
+    nlang::CurrentTreeGuard treeGuard(tree);
+    tree.BuildFromRuntime(env);
     bool snapshot = false;
     std::vector<fs::path> files;
     for (int i = 1; i < argc; ++i) {

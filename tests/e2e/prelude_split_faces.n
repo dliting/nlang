@@ -5,7 +5,7 @@
 class Mark : Object {
     public int hit;
     public Mark() { }
-    public string toString() { return "mark"; }
+    public override string toString() { return "mark"; }
 }
 int main() {
     List<int> xs = {};

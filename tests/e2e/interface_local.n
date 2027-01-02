@@ -3,7 +3,7 @@ interface IGreeter {
 }
 
 class English implements IGreeter {
-    public int Greet() {
+    public override int Greet() {
         return 10;
     }
 }

@@ -34,7 +34,7 @@ The package's function surface:
   `Thread spawn(func<void> f)`.
 - `thread.join(t)` takes a `Thread` handle.
 - `thread.isFailed(t)` takes a `Thread` handle and returns a
-  `bool`; `thread.failure(t)` returns an `Exception` (§10.1).
+  `bool`; `thread.getFailure(t)` returns an `Exception` (§10.1).
 - `thread.yield()` takes no arguments.
 - `thread.id()` returns an `int`.
 - `thread.sleep(ms)` takes an `int` count of milliseconds.

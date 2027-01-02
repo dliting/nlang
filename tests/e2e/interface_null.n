@@ -3,7 +3,7 @@ interface IThing {
 }
 
 class Thing implements IThing {
-    public int Do() {
+    public override int Do() {
         return 42;
     }
 }

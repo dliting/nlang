@@ -347,8 +347,11 @@ public:
 		//v0.13.9 phase 3 Task 4: the declarator's SnLocalVar descriptor,
 		//set by CreateDeclaratorLocal. Codegen reads its NF_Promoted
 		//flag to compile the slot as a stable boxed record instead of a
-		//bare value slot.
-		SnLocalVar *pNode = nullptr;
+		//bare value slot. The declarator owns the descriptor: the
+		//resolver hands it over once, and SnParagraph::m_Locals only
+		//borrows it for name lookup, so the descriptor lives exactly
+		//as long as its declaring statement.
+		std::unique_ptr<SnLocalVar> pNode;
 	};
 
 	SnLocalDeclStmt(SnFieldExpr *pType,
@@ -368,6 +371,13 @@ public:
 	SnLocalDeclStmt(SnFieldExpr *pType,
 		std::vector<LocalDecl> *pDecls, NodeBits nodeFlags,
 		const ISourceLocation &loc);
+
+	//v0.16.27: the declarator-payload shells (LocalDecl::pCtorArgs) are
+	//grammar-allocated lists; the resolver deletes them on every path
+	//that reaches it and nulls the slot. This sweep closes the remaining
+	//paths — a parse-abort discard or a teardown before resolution — so
+	//the shells die with the statement exactly once either way.
+	~SnLocalDeclStmt();
 
 	//Get the type name expression.
 	SnFieldExpr *Type() const { return m_pType; }
@@ -437,6 +447,17 @@ public:
 	SnExpression *Left() const { return m_pLeft; }
 	SnExpression *Right() const { return m_pRight; }
 
+	//v0.14.17: the tensor compound lowering (slice-lvalue op= over a
+	//numeric tensor array). The read view detaches from the statement
+	//into m_upTensorRead; the emitter parks it in a claim slot,
+	//dispatches the elementwise op against the value, then assignInto
+	//— all slots are array handles, so base and items evaluate exactly
+	//once (the 0.8.4 claim discipline). Null op fn = the plain
+	//compound paths.
+	std::unique_ptr<SnExpression>& TensorRead() { return m_upTensorRead; }
+	std::unique_ptr<std::string>& TensorOpFn() { return m_upTensorOpFn; }
+	std::unique_ptr<std::string>& TensorWriteFn() { return m_upTensorWriteFn; }
+
 	std::string ToString() const override;
 	SnField *FindField(const std::string& sName) const override;
 	void Accept(nlang::ISyntaxNodeVisitor&) override;
@@ -444,6 +465,9 @@ private:
 	SnBinaryExpr::Operator m_op;
 	SnExpression *m_pLeft;
 	SnExpression *m_pRight;
+	std::unique_ptr<SnExpression> m_upTensorRead;
+	std::unique_ptr<std::string> m_upTensorOpFn;
+	std::unique_ptr<std::string> m_upTensorWriteFn;
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override; //SnCompoundAssignStmt.m_pRight
 };
 
@@ -497,6 +521,15 @@ public:
 	}
 	const std::vector<SnExpression *> &Indices() const { return m_pIndices; }
 	SnExpression *Value() const { return m_pValue; }
+	//v0.14.2: the fancy-index assignment's lowering body — a resolved
+	//tensor._scatterInto invoke owning the detached operands (the
+	//binary-lowering pattern transplanted to the statement). Null on
+	//every plain store path.
+	SnInvokeExpr *TensorBody() const { return m_upTensorBody.get(); }
+	void TensorBody(std::unique_ptr<SnInvokeExpr> pBody)
+	{
+		m_upTensorBody = std::move(pBody);
+	}
 
 	std::string ToString() const override;
 	SnField *FindField(const std::string& sName) const override;
@@ -506,6 +539,7 @@ private:
 	SnExpression *m_pArray;
 	std::vector<SnExpression *> m_pIndices;
 	SnExpression *m_pValue;
+	std::unique_ptr<SnInvokeExpr> m_upTensorBody;
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override; //SnSubscriptAssignStmt.m_pValue
 };
 
@@ -625,8 +659,8 @@ public:
 
 	//Decomposition extras: AssignStmts from init LocalDeclStmt decomposition.
 	//The child list contains the decomposed AssignStmts.
-	std::vector<SnAssignStmt*> &InitExtras() { return m_initExtras; }
-	const std::vector<SnAssignStmt*> &InitExtras() const { return m_initExtras; }
+	std::vector<std::unique_ptr<SnAssignStmt>> &InitExtras() { return m_initExtras; }
+	const std::vector<std::unique_ptr<SnAssignStmt>> &InitExtras() const { return m_initExtras; }
 
 	std::string ToString() const override;
 	SnField *FindField(const std::string& sName) const override;
@@ -637,7 +671,7 @@ private:
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override; //SnForStmt.m_pCond
 	SnStatement *m_pFini;
 	SnStatement *m_pBody;
-	std::vector<SnAssignStmt*> m_initExtras;
+	std::vector<std::unique_ptr<SnAssignStmt>> m_initExtras;
 };
 
 /*
@@ -670,8 +704,8 @@ public:
 	//The resolver publishes it here — the swap/restore of the paragraph
 	//map means the capture analysis cannot recover it by name lookup
 	//after resolution finishes.
-	SnLocalVar *VarLocal() const { return m_pVarLocal; }
-	void SetVarLocal(SnLocalVar *pLocal) { m_pVarLocal = pLocal; }
+	SnLocalVar *VarLocal() const { return m_pVarLocal.get(); }
+	void SetVarLocal(SnLocalVar *pLocal) { m_pVarLocal.reset(pLocal); }
 
 	std::string ToString() const override;
 	SnField *FindField(const std::string& sName) const override;
@@ -682,7 +716,7 @@ private:
 	std::string   m_varName;
 	SnExpression *m_pIterable;
 	SnStatement  *m_pBody;
-	SnLocalVar   *m_pVarLocal = nullptr;
+	std::unique_ptr<SnLocalVar> m_pVarLocal;
 };
 
 /*
@@ -822,8 +856,8 @@ public:
 	//descriptor. The resolver publishes it here — the clause registers
 	//the name into the catch body's own paragraph, so the backend cannot
 	//recover the binding by name lookup after resolution finishes.
-	SnLocalVar *VarLocal() const { return m_pVarLocal; }
-	void SetVarLocal(SnLocalVar *pLocal) { m_pVarLocal = pLocal; }
+	SnLocalVar *VarLocal() const { return m_pVarLocal.get(); }
+	void SetVarLocal(SnLocalVar *pLocal) { m_pVarLocal.reset(pLocal); }
 
 	std::string ToString() const override;
 	SnField *FindField(const std::string& sName) const override;
@@ -835,7 +869,7 @@ private:
 	std::string m_sVarName;
 	SnStatement *m_pBody;
 	SnExpression *m_pFilter;
-	SnLocalVar *m_pVarLocal = nullptr;
+	std::unique_ptr<SnLocalVar> m_pVarLocal;
 	std::unique_ptr<ImmutableNodeList> m_upChildren;
 };
 
@@ -947,7 +981,7 @@ public:
 
 	//A view over the statement's children: every child is an argument
 	//(the view type has no size(); ArgCount() answers the count).
-	SnExpressionList &Args() const { return *m_pArgs; }
+	SnExpressionList &Args() const { return *m_upArgs; }
 	size_t ArgCount() const { return Children().size(); }
 
 	//Non-owning: the ctor member belongs to the parent class declaration.
@@ -959,7 +993,9 @@ public:
 	SnField *FindField(const std::string& sName) const override;
 	void Accept(nlang::ISyntaxNodeVisitor&) override;
 private:
-	SnExpressionList *m_pArgs;
+	//The view object is owned by the statement and dies with it; the
+	//view itself never owns the argument nodes (the child list does).
+	std::unique_ptr<SnExpressionList> m_upArgs;
 	SnFunction *m_pCtorFunction = nullptr;
 };
 

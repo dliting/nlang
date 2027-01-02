@@ -1,0 +1,9 @@
+// A struct instance field is reachable only through a receiver object;
+// the type name has no instance context (the class arm's rule).
+struct Point {
+    int x;
+}
+int main() {
+    Point.x = 9;
+    return 0;
+}

@@ -256,16 +256,21 @@ std::string VmExecutor::RenderStructValue(int32_t structHeapIdx,
         result += cs.fieldNames[i] + "=";
         const uint8_t kind =
             static_cast<uint8_t>(cs.fieldTypeKinds[i]);
-        //v0.13.21 Task 2: each field renders from its row-table
-        //offset; a 1-cell quota means there IS no second cell in the
-        //record (the old cell+1 read went out of bounds once narrow
-        //fields stopped padding to 2 cells) — the high word passes 0,
-        //which the formatter ignores for every narrow kind.
+        //Row-table offset; a 1-cell quota has no second cell (hi = 0).
         const int32_t cell =
             static_cast<int32_t>(cs.fieldCellOffsets[i]);
         const int32_t hi =
             cs.fieldCellWidths[i] >= 2 ? rec[cell + 1] : 0;
-        if (kind == RTK_Struct && cs.fieldStructIndices[i] != 0xFFFF)
+        //An enum field renders its member name via the descriptor row.
+        const TypeDesc& td = cs.fieldTypeDescs[i];
+        if (td.kind == RTK_Enum && m_currModule
+            && td.typeIdx < m_currModule->enumNames.size()) {
+            const auto& names = m_currModule->enumNames[td.typeIdx];
+            const int32_t v = rec[cell];
+            result += (v >= 0 && static_cast<size_t>(v) < names.size())
+                ? names[static_cast<size_t>(v)] : std::to_string(v);
+        }
+        else if (kind == RTK_Struct && cs.fieldStructIndices[i] != 0xFFFF)
             result += RenderStructValue(rec[cell], depth + 1);
         else if (kind == RTK_String)
             result += QuoteString(StrValCopy(rec[cell]));

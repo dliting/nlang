@@ -39,7 +39,7 @@ def main():
         item = next(x for x in report_checks(failed) if x["status"] == "Failed")
         assert item["location"]["line"] == 2 and item["related_lines"] == [3], item
         assert int(item["values"]["x"]) > 0, item
-        check("native int sub(int x);\n" + baseline.replace("return x;", "return sub(x);"), "Unsupported")
+        check("native int sub(int x);\n" + baseline.replace("return x;", "return sub(x);"), "Unknown")
         helper = "@ensures(result == x)\nint sub(int x) { return 0; }\n"
         dependency = check(helper + baseline.replace("return x;", "return sub(x);"), "Failed")
         assert any(c["function"] == "Int32 sub(Int32 x)" and c["target"] == identity

@@ -27,8 +27,15 @@ struct NodeIteratorBase
 	typedef value_type &			reference;
 	typedef const value_type &		const_reference;
 	typedef std::list<value_type *>	inner_list;
-	virtual ~NodeIteratorBase() = 0 {};
-};
+	virtual ~NodeIteratorBase() = 0;
+	};
+
+//Definition of the pure virtual destructor: a pure virtual function cannot
+//carry a body in its class definition ([class.pure]), and base-subobject
+//destruction in derived destructors calls it, so the definition must exist.
+inline NodeIteratorBase::~NodeIteratorBase()
+{
+}
 
 //The base class of node iterator.
 class NodeIterator : public NodeIteratorBase
@@ -214,7 +221,10 @@ public:
 	//End of position.
 	iterator nop()
 	{
-		return iterator(m_Items, m_Iter.end());
+		//The container's end, not the iterator's (std::list::iterator has
+		//no end(); MSVC never instantiated this template member, so the
+		//bug was latent until GCC compiled it).
+		return iterator(m_Items, m_Items.end());
 	}
 private:
 	//Goto the nearest filtered node.
@@ -270,7 +280,8 @@ public:
 	//End of position.
 	const_iterator nop()
 	{
-		return const_iterator(*m_pItems, m_Iter.end());
+		//The container's end, not the iterator's (see FiteredNodeIterator::nop).
+		return const_iterator(*m_pItems, m_pItems->end());
 	}
 private:
 	//Goto the nearest filtered node.

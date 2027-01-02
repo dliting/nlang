@@ -4,7 +4,7 @@ interface IFace<T> {
     public T get();
 }
 class Impl implements IFace<int> {
-    public int get() { return 7; }
+    public override int get() { return 7; }
 }
 class Box<T> {
     public T value;
@@ -23,7 +23,7 @@ int main() {
     } catch (InvalidCastException e) {
         acc = acc + 2;
     }
-    io.print("acc=" + acc.toString());
-    if (acc == 1) io.print("ok");
+    io.printLine("acc=" + acc.toString());
+    if (acc == 1) io.printLine("ok");
     return acc;
 }

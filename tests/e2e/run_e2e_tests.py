@@ -21,8 +21,9 @@ which .gitignore keeps out of the repository — never next to the
 corpora.
 NLANG_E2E_SCRATCH_TAG=<name> namespaces this run's scratch under
 ../temp/<name>/ and moves the manifest pass's run CWD into it, so several
-runners can work one manifest at the same time (the shard tool gives each
-shard its own tag); unset, every path and CWD is exactly as above.
+runners can work one manifest at the same time (the ASan multi-worker
+sweep gives each worker its own tag); unset, every path and CWD is
+exactly as above.
 --timeout=SEC now prices only entries with no gate-time table row (the
 fallback kill point; absent, the fallback is DEFAULT_TIMEOUT_FALLBACK_S).
 Row-backed entries take their kill from the table below, so this flag no
@@ -68,7 +69,7 @@ warnings are compile-time diagnostics invisible in the run's stdout —
 without it, warning tests cannot express their named contract.
 A <name>.stdin file next to the source is piped to the program's stdin.
 A <name>.run.stderr file likewise asserts on the RUN-phase stderr of a
-passing test (io.eprint's console target) — same substring and leading-'!'
+passing test (io.eprintLine's console target) — same substring and leading-'!'
 negation semantics as the compile-phase .stderr file.
 Also reads examples_manifest.txt (when present): entries resolve against
 ../../examples, their .ncu and scratch artifacts live under
@@ -78,6 +79,9 @@ entry behind a machine capability (icmp: OS loopback echo answers; dns:
 reserved-TLD NXDOMAIN honesty). When the out-of-band OS oracle says the
 capability is absent (VPN filter drivers, DNS hijacks), the entry is
 skipped with a printed SKIP line — counted, never silently green.
+Exit code: 0 green, 1 red, 2 refused input — a verdict, never the
+failure count (POSIX takes an exit status mod 256, so a count channel
+reads a 256-failure run as green; the count stays in the Results line).
 """
 
 import os
@@ -90,6 +94,7 @@ import shlex
 import time
 import re
 import contextlib
+import importlib.util
 import itertools
 from collections import Counter, namedtuple
 from pathlib import Path
@@ -113,6 +118,23 @@ DEFAULT_NCC = os.path.join(
     SCRIPT_DIR, '..', '..', 'build', 'src', 'tools', 'ncc', 'Release', 'ncc.exe')
 DEFAULT_NVM = os.path.join(
     SCRIPT_DIR, '..', '..', 'build', 'src', 'tools', 'nvm', 'Release', 'nvm.exe')
+#Tensor-backend pinning for the run phase. The product default is `auto`
+#(spec D3a — use an installed device backend, fall back to cpu), so a
+#machine with a GPU would otherwise move this whole suite's float paths
+#onto the device and make the gate's results hardware-dependent. The
+#suite therefore pins one backend explicitly; NLANG_E2E_TENSOR_BACKEND
+#selects which run this is (cpu / mirror / cuda — the double-run and the
+#conditional cuda tree). A fixture's own `.flags` still wins: the nvm CLI
+#overrides the inherited environment.
+E2E_TENSOR_BACKEND = os.environ.get('NLANG_E2E_TENSOR_BACKEND', 'cpu')
+#Skip sentinel (multi-GPU spec's cross-platform ruling): a fixture that
+#cannot run its case on this machine — a device census too small, a
+#capability absent — prints the reason to stderr and exits this code;
+#the manifest still expects the ordinary success (0). The runner turns
+#it into a visible SKIP with the reason (the case ran nothing, but the
+#compile ran and the contract held); a sentinel without a reason is a
+#FAIL — a silent skip could mask a real breakage.
+E2E_SKIP_EXIT = 90
 #Kill cap for an entry with no gate-time table row; --timeout=SEC
 #overrides it per invocation (see the module docstring). Row-backed
 #entries take their kill from the table instead: the old flat 30 s cap
@@ -132,8 +154,8 @@ _TIMING_SECONDS_FMT = '{:.2f}'
 #keeps out of the repository.
 SCRATCH_ROOT = os.path.normpath(os.path.join(SCRIPT_DIR, '..', 'temp'))
 #Scratch namespace for concurrent runs, selected by
-#NLANG_E2E_SCRATCH_TAG (the shard tool sets one tag per shard). Concurrent
-#runs share the manifest, the sources and the .ncu output dir, but they
+#NLANG_E2E_SCRATCH_TAG (the ASan sweep's workers each set their own).
+#Concurrent runs share the manifest, the sources and the .ncu output dir, but they
 #cannot share scratch: every run wipes its scratch per entry and again at
 #teardown, and wiping a file a sibling process still holds open raises on
 #Windows. The fs-writing corpora spell their scratch the literal relative
@@ -274,6 +296,96 @@ def _display_path(path):
         return os.path.normpath(path)
 
 
+#--- v0.16.29 native-module stale guard (design §2) ---
+#The loader's own search order, mirrored: the executable directory,
+#then up to 8 ancestor levels, each probing <dir>/native/<exe-dir-leaf>
+#and <dir>/native (NativeLibraryLoader.cpp:132-153; the explicit
+#directory list starts with the executable directory --
+#VmExecutorNativeLoader.cpp:46-53). The nvm-only runtime additions
+#(library dirs and the package native cache, nvm/main.cpp:282-289) are
+#deliberately NOT mirrored: the runner cannot know package cache paths
+#and package-bundled natives are outside the judgment set (design
+#§2.2). The gate module is loaded from THIS runner's own repository
+#(SCRIPT_DIR-relative), so a monkeypatched REPO_ROOT changes the data
+#it judges, never the code it loads.
+NATIVE_WALK_UP_LEVELS = 8
+_GATE_FRESHNESS = None
+_GATE_FRESHNESS_PATH = os.path.normpath(os.path.join(
+    SCRIPT_DIR, '..', '..', 'tools', 'gate_freshness.py'))
+#The artifact spelling per platform, matching NativeLibraryLoader's
+#file-name table (nlang_<ns>.dll / libnlang_<ns>.so).
+NATIVE_ARTIFACT_PATTERN = 'nlang_*.dll' if os.name == 'nt' \
+    else 'libnlang_*.so'
+
+
+def _gate_freshness_module():
+    """tools/gate_freshness.py loaded by path -- the per-module bound
+    stays the single source of truth, not restated here (the
+    e2e_frontdoor importlib house pattern; the module-level sys.path
+    side effect is the design's residual 8)."""
+    global _GATE_FRESHNESS
+    if _GATE_FRESHNESS is None:
+        spec = importlib.util.spec_from_file_location(
+            'gate_freshness', _GATE_FRESHNESS_PATH)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _GATE_FRESHNESS = module
+    return _GATE_FRESHNESS
+
+
+def _native_search_dirs(nvm):
+    """Every directory in the loader's search order that exists, in
+    order (first hit wins per module)."""
+    dirs = []
+    exe_dir = os.path.dirname(os.path.abspath(nvm))
+    leaf = os.path.basename(exe_dir)
+    current = exe_dir
+    for _ in range(NATIVE_WALK_UP_LEVELS + 1):
+        for rel in (('native', leaf), ('native',)):
+            candidate = os.path.join(current, *rel)
+            if os.path.isdir(candidate) and candidate not in dirs:
+                dirs.append(candidate)
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    return dirs
+
+
+def _native_module_files(nvm):
+    """{module: artifact} -- each module's judged file: the FIRST hit
+    in the loader's own search order (the file the VM would actually
+    load), not merely the newest anywhere (design §2.2)."""
+    gate = _gate_freshness_module()
+    found = {}
+    for search_dir in _native_search_dirs(nvm):
+        for path in sorted(glob.glob(os.path.join(
+                search_dir, NATIVE_ARTIFACT_PATTERN))):
+            module = gate.module_of_native_dll(path)
+            if module and module not in found:
+                found[module] = path
+    return found
+
+
+def _native_build_root(nvm):
+    """The build tree root for the package check and the vcxproj
+    refinement (design §2.3): the parent of the build root's own
+    `native` directory -- the parent of the first search-order dir
+    that actually holds an artifact (the judgment dir), either
+    <build>/native/<cfg> (MSVC) or <build>/native (WSL ninja). Not
+    merely the first EXISTING dir: an in-repo src/native sources dir
+    sits earlier on the walk in every real layout (both faces nest the
+    build tree beside src/) and would hand back a source directory the
+    refinement then reads one level off."""
+    for search_dir in _native_search_dirs(nvm):
+        if glob.glob(os.path.join(search_dir, NATIVE_ARTIFACT_PATTERN)):
+            native_dir = Path(search_dir)
+            if native_dir.name.lower() != 'native':
+                native_dir = native_dir.parent
+            return str(native_dir.parent)
+    return None
+
+
 #Directories the tools are built from, and the suffixes of the sources in
 #them; together they define the input set of the stale-tool check below.
 TOOL_SOURCE_DIRS = ('src', 'include')
@@ -329,10 +441,30 @@ def _git_human_sources():
             if rel.endswith(TOOL_SOURCE_SUFFIXES)]
 
 
+def _is_non_tool_source(rel):
+    """True for repo-relative sources no tool consumes: src/native (the
+    dlopen'd native modules -- the native guard below judges them per
+    module, with the nlang_<module> target as the remedy) and
+    src/tools/nide (the IDE targets behind NLANG_BUILD_IDE -- a stale
+    IDE binary belongs to the IDE tree's batch gate). Accepts either
+    separator spelling: git lists forward slashes, the no-git fallback
+    globs in os.sep. The filter predates the git-listing rewrite and
+    was lost by it while the guard's docstring kept claiming the
+    exclusion; v0.16.29 restores it."""
+    parts = rel.replace(os.sep, '/').split('/')
+    if len(parts) < 2 or parts[0] != 'src':
+        return False
+    if parts[1] == 'native':
+        return True
+    return len(parts) >= 3 and parts[1] == 'tools'         and parts[2] == 'nide'
+
+
 def _tool_source_paths():
     """Files the stale-tool check compares the tools against: the sources
-    the repository declares as its own, or — when git cannot answer —
-    every source-suffixed file under the tool source dirs."""
+    the repository declares as its own, minus the subtrees no tool
+    consumes (_is_non_tool_source), or — when git cannot answer —
+    every source-suffixed file under the tool source dirs, minus the
+    same subtrees."""
     listed = _git_human_sources()
     if listed is None:
         paths = [path
@@ -340,10 +472,13 @@ def _tool_source_paths():
                  for suffix in TOOL_SOURCE_SUFFIXES
                  for path in glob.glob(
                      os.path.join(REPO_ROOT, directory, '**/*' + suffix),
-                     recursive=True)]
+                     recursive=True)
+                 if not _is_non_tool_source(
+                     os.path.relpath(path, REPO_ROOT))]
     else:
         paths = [os.path.join(REPO_ROOT, rel.replace('/', os.sep))
-                 for rel in listed]
+                 for rel in listed
+                 if not _is_non_tool_source(rel)]
     return [path for path in paths if os.path.isfile(path)]
 
 
@@ -366,6 +501,13 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     set pressured a no-op tool rebuild on every stdlib edit and tempted
     the timestamp-forging `touch` that once let a pre-merge nvm.exe
     pass this guard for a full task (2026-11-08).
+    Native modules now have their own staleness check below
+    (_fail_on_stale_native_modules, per-module, loader-order
+    located); the IDE sources (src/tools/nide, built only behind
+    NLANG_BUILD_IDE) stay excluded the same way: no tool links them,
+    so their edits can never advance the tools' mtime and the alarm
+    they raise is one no tool rebuild can ever clear — a stale IDE
+    binary belongs to the IDE tree's gate.
     """
     newest_src, newest_name = _newest_file(_tool_source_paths())
     for tool in (ncc, nvm, ndb):
@@ -397,14 +539,15 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     #projects name the package set (<build>/stdlib/<domain>.nproj, one
     #per domain): a project without its package means the packing step
     #has not run, and every import of that domain would fail at load
-    #time. Derived from the ncc path (<build>/src/tools/ncc/<cfg>/
-    #ncc.exe); skipped when no project sits at that layout (an installed
-    #tool tree ships its packages beside the binaries, not under a build
-    #root).
-    build_root = os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.dirname(ncc)))))
+    #time. Derived from the loader-order native locator (design §2.3:
+    #the parent of the build root's own native dir — the old
+    #dirname-of-ncc^5 landed one level ABOVE a WSL ninja build root and
+    #silently skipped the whole check); None for an installed tool
+    #tree, which ships its packages beside the binaries, not under a
+    #build root.
+    build_root = _native_build_root(nvm)
     projects = sorted(glob.glob(os.path.join(
-        build_root, 'stdlib', '*.nproj')))
+        build_root, 'stdlib', '*.nproj'))) if build_root else []
     if projects:
         #The packing step's own source glob (recursive under every unit's
         #directory), spelled out one pattern per depth because glob's "*"
@@ -432,28 +575,110 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
                           f"nlang_stdlib_package target before running the "
                           f"suite (stale-package results are meaningless)")
                     sys.exit(2)
+    #v0.16.29 (design §2): the native module artifacts the VM will
+    #actually load — loader-order located, one judged file per
+    #module, per-module bounds from gate_freshness.
+    _fail_on_stale_native_modules(nvm)
 
 
-def _manifest_configs(main_files):
-    """(files, scope, sources_dir, out_dir) passes to run in order. The
-    main manifest is its physical files — the families directory's
-    name-sorted bundle, resolved once by main() — presented under the
-    logical scope name "manifest.txt" (the gate-time table's scope rows
-    price the whole sweep whatever the physical shape); the examples
-    pass follows when present.
+def _fail_on_stale_native_modules(nvm):
+    """v0.16.29 design §2.2: every located native module artifact must
+    be at least as new as the sources its module compiles. The bound
+    is gate_freshness's per-module rule (the generated project's
+    compiled closure when readable, the module-directory glob
+    otherwise) with the shared sources merged into every module bound;
+    the remedy text is split by bound — a refined bound's rebuild is
+    always performable, a fallback bound can contain platform
+    siblings this configuration never compiles (a Windows-only edit on
+    an incremental WSL tree), so its message carries the forced-clean
+    tail. No located artifacts at all (an installed tool tree) is the
+    skip shape, same as the package check's."""
+    module_files = _native_module_files(nvm)
+    if not module_files:
+        return
+    gate = _gate_freshness_module()
+    repo = REPO_ROOT
+    shared = gate.native_shared_inputs(repo)
+    for module, artifact in sorted(module_files.items()):
+        if not os.path.isfile(artifact):
+            continue
+        compiled = gate.gate_freshness_project\
+            .project_compiled_sources(
+                _native_build_root(nvm), module)
+        refined = bool(compiled)
+        files = (gate.include_closure(repo, compiled)[0] if refined
+                 else gate.native_module_inputs(repo, module))
+        if files:
+            bound, bound_name = _newest_file(files + shared)
+        else:
+            #No module graph at all (an orphan artifact): the class
+            #bound, never a guessed-narrower one (gate_freshness's
+            #orphan rule; the shared sources are part of that bound).
+            bound, bound_name = _newest_file(
+                gate.native_inputs(repo))
+        if os.path.getmtime(artifact) < bound:
+            message = (f"ERROR: {_display_path(artifact)} is older "
+                       f"than {bound_name} - rebuild the "
+                       f"nlang_{module} target before running the "
+                       f"suite (stale native-module results are "
+                       f"meaningless)")
+            if not refined:
+                message += (" If the build system considers it up to "
+                            "date, force a clean of the target first "
+                            "(ninja -t clean nlang_%s)" % module)
+            print(message)
+            sys.exit(2)
+
+
+def default_tour():
+    """The committed tour this runner runs by default, as (scope,
+    files) passes derived at call time from SCRIPT_DIR: the families
+    bundle in the gate table's run order plus the examples pass when
+    its committed manifest exists. Reads NO environment — the
+    NLANG_E2E_MANIFEST override is _manifest_configs' channel, and a
+    front-door tool deriving its tour through this function must not
+    have it narrowed by ambient env. Paths are call-time derived from
+    SCRIPT_DIR: a SCRIPT_DIR patch redirects the whole tour (the
+    import-time EXAMPLES_MANIFEST constant would not follow one)."""
+    gate = _load_gate_time_table()
+    tour = [('manifest.txt', gate.main_manifest_files(SCRIPT_DIR))]
+    examples_path = os.path.join(SCRIPT_DIR, 'examples_manifest.txt')
+    if os.path.isfile(examples_path):
+        tour.append(('examples_manifest.txt', [examples_path]))
+    return tour
+
+
+def _manifest_configs(tour):
+    """(files, scope, sources_dir, out_dir) passes to run in order.
+    The committed tour arrives as default_tour()'s (scope, files)
+    passes — one derivation of what the tour is, shared by this pass
+    loop, the sidecar-coverage counter and the orphan-name list.
     NLANG_E2E_MANIFEST=<path> selects ONLY that manifest file — the
     tiered gate's subset leg runs one slice in place of the full
     tour (the orphan-sidecar check is meaningless for a subset and is
-    skipped, see main)."""
+    skipped, see main). A file NAMED like a committed manifest runs
+    as that scope: examples_manifest.txt keeps the examples pass's
+    sources, artifact dir and gate pricing, so a copied examples
+    manifest rides the same machinery as the committed one."""
     override = os.environ.get('NLANG_E2E_MANIFEST')
     if override:
         path = os.path.abspath(override)
+        #A scope-named override runs as that committed scope (the
+        #shard front door materializes an examples_manifest.txt copy):
+        #the basename IS the logical scope name the gate table prices,
+        #and examples rows resolve in examples/ and isolate in
+        #EXAMPLES_TMP exactly like the committed pass. Anything else
+        #is a tests/e2e-resident subset, as before.
+        if os.path.basename(path) == 'examples_manifest.txt':
+            return [([path], 'examples_manifest.txt',
+                     EXAMPLES_DIR, EXAMPLES_TMP)]
         return [([path], os.path.basename(path), SCRIPT_DIR, SCRIPT_DIR)]
-    configs = [(main_files, 'manifest.txt', SCRIPT_DIR, SCRIPT_DIR)]
-    if os.path.isfile(EXAMPLES_MANIFEST):
-        configs.append(([EXAMPLES_MANIFEST],
-                        os.path.basename(EXAMPLES_MANIFEST),
-                        EXAMPLES_DIR, EXAMPLES_TMP))
+    configs = []
+    for scope, files in tour:
+        if scope == 'examples_manifest.txt':
+            configs.append((files, scope, EXAMPLES_DIR, EXAMPLES_TMP))
+        else:
+            configs.append((files, scope, SCRIPT_DIR, SCRIPT_DIR))
     return configs
 
 #Environment gating: an entry whose live-success premise needs a
@@ -491,7 +716,52 @@ def _probe_dns():
     except socket.gaierror:
         return True
 
-ENV_PROBES = {'icmp': _probe_icmp, 'dns': _probe_dns}
+
+def _probe_dgram_icmp():
+    """True when this process may open the unprivileged DGRAM ICMP
+    socket the platform's ping implementation opens. Stock Linux
+    confines it with net.ipv4.ping_group_range, and the setuid ping
+    binary passes the OS icmp oracle while the socket the language
+    actually opens is denied (WSL, default server images); probe the
+    implementation's own socket so such a box skips the live ping
+    rows visibly instead of failing them. Windows needs no grant."""
+    if os.name == 'nt':
+        return True
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM,
+                          socket.IPPROTO_ICMP)
+    except (OSError, PermissionError):
+        return False
+    s.close()
+    return True
+
+#Client and server live in ONE process for the concurrency examples:
+#net_conc_bench holds ~2000 open sockets (1000 client arms + 1000
+#server arms) on top of the std fds. A POSIX soft RLIMIT_NOFILE of
+#1024 (the decades-old default) runs out of descriptors mid-bench —
+#accept answered EMFILE, the acceptor retired, and every arm past the
+#cliff timed out in readLine (the box failed 3/3 at 1000 clients,
+#passed at 100, passed at 1000 with ulimit -n 4096). Windows carries
+#no comparable default cliff, so there the oracle just answers yes.
+BENCH_SOCKET_BUDGET = 2200
+
+def _probe_fds():
+    """True when the process may open as many descriptors as the
+    concurrency examples need (soft RLIMIT_NOFILE >= the socket
+    budget)."""
+    if os.name == 'nt':
+        return True
+    try:
+        import resource
+    except ImportError:
+        return False
+    soft, _hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft == resource.RLIM_INFINITY:
+        return True
+    return soft >= BENCH_SOCKET_BUDGET
+
+ENV_PROBES = {'icmp': _probe_icmp, 'dns': _probe_dns, 'fds': _probe_fds,
+              'dgram-icmp': _probe_dgram_icmp}
 
 def parse_env_gates(path):
     """name -> set of capability keys. Unknown keys and keyless rows
@@ -545,22 +815,32 @@ def _orphan_run_stderr_sidecars(known_names):
 
 #Test name suffixes that mark intentional throw-tests. Tests ending in
 #these suffixes are excluded from the P3.7 hidden-throw detector: their
-#exit=1 is by design (runtime throws → exit 1 = expected 1).
+#exit=101 is by design (uncaught runtime throws, the v0.13.23 D-9 code).
 INTENTIONAL_THROW_SUFFIXES = (
-    '_throws', '_null', '_oob', '_bounds', '_eos',
-    '_missing', '_bad_mode', '_cycle',
+    '_throw', '_throws', '_reject', '_empty', '_null', '_oob', '_bounds',
+    '_eos', '_missing', '_miss', '_bad_mode', '_cycle',
 )
 
 #Test name prefixes that mark intentional throw-tests. Phase 9d exception
-#tests are entirely about exception behavior — uncaught exceptions exit 1
-#by design. The whole `exception_` family is intentional.
+#tests are entirely about exception behavior — uncaught exceptions exit
+#101 by design. The whole `exception_` family is intentional.
 INTENTIONAL_THROW_PREFIXES = (
-    'exception_',
+    'exception_', 'defer_', 'uncaught_', 'selectany_',
 )
+
+
+#Exact names that are intentional throw-tests but carry no
+#suffix/prefix marker (the assertion lives in the corpus).
+INTENTIONAL_THROW_NAMES = frozenset({
+    'op_tensor_slice_assign_ro',
+    'op_tensor_slice_assign_shape',
+})
 
 
 def _is_intentional_throw_test(name):
     """Return True if the test name marks it as an intentional throw-test."""
+    if name in INTENTIONAL_THROW_NAMES:
+        return True
     if any(name.endswith(suf) for suf in INTENTIONAL_THROW_SUFFIXES):
         return True
     if any(name.startswith(pfx) for pfx in INTENTIONAL_THROW_PREFIXES):
@@ -583,6 +863,57 @@ def _runner_argv(name, ndb, nvm):
     if name.startswith('dbg_'):
         return [ndb]
     return [nvm]
+
+
+def _run_env(name, sources_dir):
+    """The run-phase environment for one entry: the caller's live
+    environment with the suite's pinned tensor backend on top, plus the
+    entry's own `.env` sidecar (KEY=VALUE lines, '#' comments) — the
+    only way a fixture can pin environment-driven behavior such as
+    NLANG_TENSOR_BACKEND's unknown-name diagnostic, which the nvm CLI
+    rejects before the module ever loads. The base is re-read per entry,
+    not snapshotted at import: the timing-gate tests set NLANG_STUB_SLEEP
+    in os.environ after this module is imported, and an import-time
+    snapshot silently starved the stub VM of its sleep variable."""
+    env = dict(os.environ)
+    env['NLANG_TENSOR_BACKEND'] = E2E_TENSOR_BACKEND
+    path = os.path.join(sources_dir, f"{name}.env")
+    if os.path.isfile(path):
+        with open(path, encoding='utf-8') as ef:
+            for line in ef:
+                line = line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                key, _, value = line.partition('=')
+                env[key.strip()] = value.strip()
+    return env
+
+
+#Exit-code width the OS actually carries: POSIX wait(2) reports 8 bits
+#(WEXITSTATUS), so a program exiting 999 surfaces as 231 and the
+#suite's composed full-width codes cannot cross that boundary on a
+#POSIX host (first seen on the acceptance box: seven corpus rows with
+#expected codes over 255 failed on the exact low-byte truncation while
+#passing on Windows). The comparison runs in OS-visible width: on
+#POSIX both sides are masked to that width, which keeps every existing
+#corpus row meaningful on both hosts (rows at or under 255 compare
+#identically either way). Windows carries the full code and keeps the
+#unmasked comparison. Crash verdicts ride signals (negative return
+#codes) and bypass the mask entirely.
+def _exit_width(code):
+    if os.name != 'nt' and code is not None and code >= 0:
+        return code & 0xFF
+    return code
+
+
+def _skip_sentinel(actual, expected, stderr_text):
+    """Skip-sentinel verdict for one finished run: None when the entry
+    is not on the sentinel path, else the reason string ('' when the
+    sentinel arrived without naming one)."""
+    if actual != E2E_SKIP_EXIT or expected == E2E_SKIP_EXIT:
+        return None
+    return next((ln.strip() for ln in stderr_text.splitlines()
+                 if ln.strip()), '')
 
 
 def _matchable_stdout(name, raw_stdout):
@@ -899,6 +1230,15 @@ def run_shards(runner, jobs, expected):
     return int(failed)
 
 
+def _final_exit_code(failed):
+    """The process exit code: a verdict, never the failure count.
+    POSIX takes sys.exit's argument mod 256, so a count channel reads a
+    256-failure run as green while Windows reads 256 -- two platforms,
+    two truths off one channel. The count stays in the Results line,
+    which every leg's log already carries."""
+    return 1 if failed else 0
+
+
 def main(worker=0, workers=1):
     global ENTRY_ADVISORY_BUDGET
     args, timeout = _split_timeout_arg(sys.argv[1:])
@@ -908,6 +1248,16 @@ def main(worker=0, workers=1):
                         else DEFAULT_TIMEOUT_FALLBACK_S)
     ncc = args[0] if len(args) > 0 else DEFAULT_NCC
     nvm = args[1] if len(args) > 1 else DEFAULT_NVM
+    #Exactly three positional tools, no more: a silent extra argument
+    #would quietly do nothing -- the cuda double-run leg passed its
+    #entry list positionally for a whole merge cycle while the runner
+    #read manifests only from NLANG_E2E_MANIFEST, and ran the full
+    #tour believing it had filtered (fail loud, not silent).
+    if len(args) > 3:
+        print("ERROR: unexpected extra positional arguments after the "
+              "three tool paths: %r (to run a subset manifest, export "
+              "NLANG_E2E_MANIFEST=<path>)" % args[3:])
+        sys.exit(2)
     #dbg_ tests run under the debugger. An explicit third argument is
     #the ndb to use — gates pass it so an ASan/Debug sweep runs dbg_
     #tests under the same config's debugger (the derived Release path
@@ -970,12 +1320,14 @@ def main(worker=0, workers=1):
               f"参考秒数{short_ref:g}对应旧Debug平帽90s；处置是经门禁跑完成校准，"
               f"或导出NLANG_GATE_MACHINE_SCALE")
 
-    #The main manifest's physical files, resolved once through the
-    #gate-time table module (the families bundle) and shared by every
-    #consumer below; a tree whose families directory is absent or hollow
-    #is a broken layout and a startup error.
+    #The committed tour (the families bundle plus the examples pass
+    #when present), resolved once through the same default_tour() the
+    #front-door tools consume and shared by every consumer below — the
+    #sidecar counter, the orphan-name list and the pass loop; a tree
+    #whose families directory is absent or hollow is a broken layout
+    #and a startup error.
     try:
-        main_files = gate_table.main_manifest_files(SCRIPT_DIR)
+        tour = default_tour()
     except ValueError as e:
         print(f"ERROR: {e}")
         sys.exit(1)
@@ -1003,16 +1355,55 @@ def main(worker=0, workers=1):
     #the orphan check would flag every other family's sidecar — suite
     #coverage is a full-tour invariant, skip it here.
     expected = Counter()
-    known_names = set()
-    for manifest_files, _, _, _ in _manifest_configs(main_files):
+    for manifest_files, _, _, _ in _manifest_configs(tour):
         for manifest_path in manifest_files:
             with open(manifest_path, encoding='utf-8') as mf:
                 for line in mf:
                     line = line.strip()
                     if line and not line.startswith('#'):
-                        known_names.add(line.split(None, 1)[0])
                         expected[line.split(None, 1)[0]] += 1
-    if not os.environ.get('NLANG_E2E_MANIFEST'):
+    #Override manifests (tier subsets, the cuda double-run list) hold
+    #entries of the MAIN tour: their corpora resolve against tests/e2e.
+    #A scope-NAMED override (examples_manifest.txt, the shard front
+    #door's copy) is the one exception: it runs the examples scope, so
+    #same-named entries price and resolve per scope — the collision
+    #is real (class_basic: expected 42 in the tour, 3 in the sample),
+    #and the scope basename is what keeps them apart. The
+    #orphan-sidecar check below spans every committed manifest: suite
+    #coverage is a full-tour invariant. Both the committed expectation
+    #map and the orphan-name set read the SAME tour resolved above —
+    #no second isfile judgment to drift out of step with what runs.
+    committed_rows = {}
+    known_names = set()
+    for scope, manifest_files in tour:
+        for manifest_path in manifest_files:
+            with open(manifest_path, encoding='utf-8') as mf:
+                for line in mf:
+                    line = line.strip()
+                    if line and not line.startswith('#'):
+                        parts = line.split(None, 2)
+                        if parts:
+                            known_names.add(parts[0])
+                            if scope == 'manifest.txt':
+                                committed_rows[parts[0]] = (
+                                    parts[1] if len(parts) > 1 else '')
+    #Override-manifest validation: the cuda double-run leg once passed
+    #its entry list positionally and the runner silently ignored it; the
+    #NLANG_E2E_MANIFEST channel must not repeat that silence. An EMPTY
+    #override (nothing runnable) is refused outright — a misspelled row
+    #needs no guard, it fails its entry loudly at run time.
+    override_path = os.environ.get('NLANG_E2E_MANIFEST')
+    if override_path:
+        override_names = set()
+        with open(override_path, encoding='utf-8') as mf:
+            for line in mf:
+                line = line.strip()
+                if line and not line.startswith('#'):
+                    override_names.add(line.split(None, 1)[0])
+        if not override_names:
+            print(f"ERROR: {override_path}: no runnable rows")
+            sys.exit(2)
+    if not override_path:
         for orphan in _orphan_run_stderr_sidecars(known_names):
             #Not a per-entry run: no entry work happened, so this FAIL
             #carries no TIME row (per-entry verdicts go via
@@ -1039,7 +1430,7 @@ def main(worker=0, workers=1):
     record_file = (open(record_out, 'w', encoding='utf-8')
                    if record_out else None)
 
-    for manifest_files, manifest_scope, sources_dir, out_dir in _manifest_configs(main_files):
+    for manifest_files, manifest_scope, sources_dir, out_dir in _manifest_configs(tour):
       #The coarse scope that owns this pass's entries: one of the two
       #committed manifests, recognized by its LOGICAL name — the
       #families bundle prices under "manifest.txt"; a subset or
@@ -1067,9 +1458,16 @@ def main(worker=0, workers=1):
             #Column 1: name; column 2: expected exit code / "compile_error";
             #optional column 3: expected stdout substring (maxsplit=2 keeps
             #spaces inside the substring; absent = no stdout assertion).
+            #A single-column row is a bare name (the double-run list's
+            #spelling) and prices its verdict against the committed
+            #manifest's own expectation — "same exit codes as the
+            #pinned-cpu suite" is the list's stated contract. Guessing a
+            #0 here once fabricated 103 failures: every throws family
+            #(expected 1), compile_error row and the exit-code
+            #passthrough corpora (expected 42) read as a mismatch.
             parts = line.split(None, 2)
             if len(parts) < 2:
-                continue
+                parts.append(committed_rows.get(parts[0], '0'))
             name = parts[0]
             ordinal += 1
             if _shard_owner(name, ordinal, workers) != worker:
@@ -1333,7 +1731,8 @@ def main(worker=0, workers=1):
                     result = subprocess.run(
                         _runner_argv(name, ndb, nvm) + [main_nmod],
                         capture_output=True, timeout=kill_s,
-                        input=stdin_bytes)
+                        input=stdin_bytes,
+                        env=_run_env(name, test_dir))
                     actual = result.returncode
                     stderr_text = _matchable_stderr(result.stderr)
                 except Exception as e:
@@ -1348,7 +1747,24 @@ def main(worker=0, workers=1):
                                   f"{_describe_run_error(e)}")
                     continue
 
-                if actual == expected:
+                sentinel = _skip_sentinel(_exit_width(actual),
+                                          _exit_width(expected), stderr_text)
+                if sentinel is not None:
+                    if sentinel:
+                        print(f"SKIP {name} ({sentinel})")
+                        skipped += 1
+                    else:
+                        _emit_verdict(
+                            name,
+                            f"FAIL {name} (skip sentinel without a "
+                            f"reason)",
+                            entry_started, record_file)
+                        failed += 1
+                        errors.append(f"  {name}: skip sentinel "
+                                      f"without a reason")
+                    continue
+
+                if _exit_width(actual) == _exit_width(expected):
                     #dbg_/dbgm_ tests: optional stdout-substring
                     #assertion (manifest column 3), mirroring the
                     #single-file path.
@@ -1553,7 +1969,8 @@ def main(worker=0, workers=1):
                 result = subprocess.run(
                     _runner_argv(name, ndb, nvm) + [nmod_file] + extra_flags,
                     capture_output=True, timeout=kill_s,
-                    cwd=run_cwd, input=stdin_bytes)
+                    cwd=run_cwd, input=stdin_bytes,
+                    env=_run_env(name, sources_dir))
                 actual = result.returncode
                 stderr_text = _matchable_stderr(result.stderr)
             except Exception as e:
@@ -1573,7 +1990,22 @@ def main(worker=0, workers=1):
             if os.path.isfile(nmod_file):
                 os.remove(nmod_file)
 
-            if actual == expected:
+            sentinel = _skip_sentinel(_exit_width(actual),
+                                      _exit_width(expected), stderr_text)
+            if sentinel is not None:
+                if sentinel:
+                    print(f"SKIP {name} ({sentinel})")
+                    skipped += 1
+                else:
+                    _emit_verdict(
+                        name, f"FAIL {name} (skip sentinel without a "
+                        f"reason)", entry_started, record_file)
+                    failed += 1
+                    errors.append(f"  {name}: skip sentinel "
+                                  f"without a reason")
+                continue
+
+            if _exit_width(actual) == _exit_width(expected):
                 #Phase 11: optional stdout-substring assertion (manifest
                 #column 3). Checked before declaring the pass so a wrong
                 #stdout is a FAIL, not a warning.
@@ -1611,7 +2043,7 @@ def main(worker=0, workers=1):
                             f"{want!r}")
                         continue
                 #0.7.7: <name>.run.stderr asserts on the run-phase stderr
-                #(io.eprint's console target — stdout assertions above
+                #(io.eprintLine's console target — stdout assertions above
                 #cannot see it). Same shape and '!'-negation as the
                 #compile-phase .stderr file.
                 run_stderr_path = os.path.join(
@@ -1636,14 +2068,14 @@ def main(worker=0, workers=1):
                               entry_started, record_file)
                 passed += 1
                 #P3.7 hidden-throw detector: a test that "passes" only
-                #because the runtime threw (exit 1) coinciding with an
-                #expected=1 manifest entry. Name-suffix allowlist filters
+                #because the runtime threw (exit 101) coinciding with an
+                #expected=101 manifest entry. Name-suffix allowlist filters
                 #out intentional throw-tests. Catches the OP_CallIntrinsic
                 #class of masked bugs (commit 862d7a7).
-                if (actual == 1 and 'Runtime error' in stderr_text
+                if (actual == 101 and 'Runtime error' in stderr_text
                         and not _is_intentional_throw_test(name)):
                     warn = (f"WARN {name} passes via throw coincidence "
-                            f"(exit 1 = expected 1, but stderr has "
+                            f"(exit 101 = expected 101, but stderr has "
                             f"'Runtime error'). Intent unclear without "
                             f"test-name suffix in allowlist.")
                     print(warn)
@@ -1657,7 +2089,7 @@ def main(worker=0, workers=1):
                 errors.append(f"  {name}: expected={expected} actual={actual}")
                 #Same shape as the directory-fixture path above: a failing
                 #run's stderr is the only record of *why* — the test's own
-                #io.eprint diagnosis, or an uncaught 'Runtime error' whose
+                #io.eprintLine diagnosis, or an uncaught 'Runtime error' whose
                 #exit code collides with an explicit return 1. Dropped here,
                 #the evidence is gone before anyone reads the log.
                 if stderr_text:
@@ -1687,7 +2119,7 @@ def main(worker=0, workers=1):
         print("Failures:")
         for e in errors:
             print(e)
-    sys.exit(failed)
+    sys.exit(_final_exit_code(failed))
 
 
 if __name__ == '__main__':

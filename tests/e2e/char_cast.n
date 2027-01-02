@@ -8,6 +8,6 @@ int main() {
     if (a != 'a') { return 2; }
     long wide = '中' as long;
     if (wide != 20013) { return 3; }   // U+4E2D
-    io.print(cp);
+    io.printLine(cp);
     return 0;
 }

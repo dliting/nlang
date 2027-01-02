@@ -2,33 +2,27 @@
     tensor_gather.cpp — v0.13.7 phase 2: the index/expression surface
     that removes the last per-element loops from user code.
 
-    gather(a, axis, indices) — uniform take-per-position: one index per
-    non-axis element (indices length == elemCount / along);
-    indices[flat] is the axis position for that flat non-axis position.
-    Out = dims minus axis. Works on views (addressing via the recorded
-    strides). Indices out of range raise IndexOutOfBounds.
-
-    argmax/argmin(a, axis) — the same out shape, int32 indices along
-    the axis, first-max tie (mirrors the scalar reduction tie rule).
-
-    eq(a, b) — broadcast elementwise equality, int32 0/1 out, same-kind
-    pairs (IEEE ==/!= for floats: NaN compares unequal).
-
-    oneHot(labels, n) — float[len, n], row i ones at labels[i]; label
-    out of range raises IndexOutOfBounds.
-
-    All four walk scalar loops: the data they carry in real programs
-    (batch-sized index/label arrays) makes SIMD marginal, and the
-    expressiveness win — killing per-element user loops — is the
-    point. The heavy math stays in the SIMD kernels.
+    P1 T1.2d migration: the dispatcher keeps argument reads, validations
+    (axis range, the gather-axis empty guard, index kind/rank, the
+    index-count agreement, the argmax rank-1 raise), the rank-1 out
+    shape and output minting; the run routes per call by residency (OpsForResidency)
+    (gather/argmaxI32/eq/oneHot). uniform stays in tensor_random.cpp —
+    its snapshot signature is a P2 artifact (plan M1).
 ---*/
 #include "TensorKernels.h"
 
+#include "TensorOps.h"
+#include "backend_registry.h"
+
+#include <cstdint>
 #include <string>
 #include <vector>
 
 using nlang::native::ArgArray;
+using nlang::native::ArgDouble;
+using nlang::native::ArgFloat;
 using nlang::native::ArgInt;
+using nlang::native::ArgLong;
 using nlang::native::NewArrayShaped;
 using nlang::native::Raise;
 using nlang::native::ReturnInt;
@@ -36,62 +30,6 @@ using nlang::native::ReturnInt;
 namespace tensor {
 
 namespace {
-
-//Read a rank-1 int32 index array into a vector (dense read over its
-//own strides).
-std::vector<int32_t> ReadIndexArray(NativeHost* host, const uint8_t* args,
-                                    int slot, const char* who)
-{
-    NativeArrayView v;
-    ArgArray(host, args, slot, &v);
-    if (v.elemKind != NEK_Int32 || v.rank != 1)
-        Raise(host, NEXC_Base, std::string(who)
-            + ": expects a rank-1 int index array");
-    std::vector<int32_t> out;
-    out.reserve(static_cast<size_t>(v.elemCount));
-    int64_t idx[nlang::kMaxArrayRank] = {0};
-    int64_t addr = v.offset;
-    for (int64_t i = 0; i < v.elemCount; ++i)
-    {
-        out.push_back(static_cast<const int32_t*>(v.data)[addr]);
-        StrideWalkAdvance(v, idx, &addr);
-    }
-    return out;
-}
-
-//A gather-shaped visit: walks the out flat order (dims minus axis),
-//hands each visit the source address of the non-axis position, the
-//flat non-axis position, and the axis index for that position
-//(indices[flat]). Works on any view (addressing via the recorded
-//strides).
-template <typename Fn>
-void VisitGather(const NativeArrayView& a, int32_t axis,
-                 const std::vector<int32_t>& indices, Fn fn)
-{
-    const int32_t rank = a.rank;
-    const int32_t along = a.dims[axis];
-    int64_t idx[nlang::kMaxArrayRank] = {0};
-    int64_t addr = a.offset;
-    int64_t flat = 0;
-    for (int64_t f = 0; f < a.elemCount / along; ++f)
-    {
-        fn(addr, flat, indices[static_cast<size_t>(flat)]);
-        //Advance the non-axis odometer: innermost first, skipping the
-        //axis dim (the gather drives it from indices).
-        for (int32_t d = rank - 1; d >= 0; --d)
-        {
-            if (d == axis)
-                continue;
-            idx[d] += 1;
-            addr += a.strides[d];
-            if (idx[d] < a.dims[d])
-                break;
-            addr -= static_cast<int64_t>(a.dims[d]) * a.strides[d];
-            idx[d] = 0;
-        }
-        flat += 1;
-    }
-}
 
 int32_t ElemKindOfArg(NativeHost* host, const uint8_t* args, int slot)
 {
@@ -101,128 +39,166 @@ int32_t ElemKindOfArg(NativeHost* host, const uint8_t* args, int slot)
     return v.elemKind;
 }
 
+//The index-array gate (lifted from ReadIndexArray's checks — the run
+//reads the indices through the slot): rank-1 int32 or raise.
+void ValidateIndexArray(NativeHost* host, const NativeArrayView& v,
+                        const char* who)
+{
+    if (v.elemKind != NEK_Int32 || v.rank != 1)
+        Raise(host, NEXC_Base, std::string(who)
+            + ": expects a rank-1 int index array");
+}
+
 //The out shape for a rank-N gather: dims minus the axis, gated on the
 //index-count agreement (one index per non-axis position).
 int32_t GatherOutShape(NativeHost* host, const NativeArrayView& va,
-                       int32_t axis, const std::vector<int32_t>& indices,
+                       int32_t axis, int64_t indexCount,
                        int32_t* outDims)
 {
     const int32_t along = va.dims[axis];
     const int64_t nonAxisCount = va.elemCount / along;
-    if (static_cast<int64_t>(indices.size()) != nonAxisCount)
+    if (indexCount != nonAxisCount)
         Raise(host, NEXC_Base, "tensor.kernel.gather: index count "
-              + std::to_string(indices.size()) + " does not match the "
+              + std::to_string(indexCount) + " does not match the "
               + std::to_string(nonAxisCount) + " non-axis positions");
     AxisRemovedDims(va, axis, outDims);
     return va.rank - 1;
 }
 
-//One non-axis position's axis scan: first-max/min tie along the scan
-//(the scalar walk's rule); returns the winning axis position.
-template <typename T>
-int32_t AxisExtremeIndexAt(const T* cells, int64_t base, int32_t along,
-                           int64_t axisStride, bool isMax)
-{
-    int32_t best = 0;
-    T bestVal = cells[base];
-    for (int32_t s = 1; s < along; ++s)
-    {
-        const T cur = cells[base + s * axisStride];
-        if (isMax ? cur > bestVal : cur < bestVal)
-        {
-            bestVal = cur;
-            best = s;
-        }
-    }
-    return best;
-}
-
 } //namespace
 
-//gather(a, axis, indices): out = a minus the axis dim. Uniform
-//take-per-position rule: one index per non-axis element
-//(indices length == elemCount / along); indices[flat] is the axis
-//position for that flat non-axis position. Rank-1 sources degenerate
-//to plain fancy indexing (out[i] = a[indices[i]], out length =
-//indices length): removing the only axis leaves no positions to
-//walk, so the indices drive the axis directly (the numpy a[idx]
-//surface).
-template <typename T>
-void GatherRank1(NativeHost* host, NativeArrayView& va, int32_t along,
-                 const std::vector<int32_t>& indices, int32_t handle,
-                 uint8_t* ret)
+//The source-side validation both entries share: named axis rejection
+//plus the empty-axis raise, returning the axis extent. It runs BEFORE
+//the indices operand is read — the ordering the pre-split single kernel
+//had, which the entries must keep: an invalid axis with a simultaneously
+//null indices handle raises the axis diagnostic, not the handle one.
+//The empty guard keys on the GATHER AXIS being the zero dim — the
+//position family's shape, distinct from the per-line families'
+//zero-size-source convention (RejectZeroSizeSource): a zero-size
+//source with a nonzero axis gathers empty (take-per-position), but
+//a zero axis dim makes the non-axis count below divide by zero.
+static int32_t CheckGatherAxis(NativeHost* host, NativeArrayView &va,
+                               int32_t axis)
 {
+    RejectAxisOutOfRange(host, "tensor.kernel.gather", va, axis);
+    const int32_t along = va.dims[axis];
+    if (along == 0)
+        Raise(host, NEXC_Base, "tensor.kernel.gather: empty array");
+    return along;
+}
+
+//The shared gather body: validate the indices, mint, route. Rank-1
+//sources degenerate to plain fancy indexing (out[i] = a[indices[i]],
+//out length = indices length) — the dispatcher spells the out shape,
+//the slot picks the walk by the source rank. gather spells the axis in
+//the arguments; gather1d (the `a[indices]` read sugar's target) forces
+//axis 0 behind its own rank gate. Precondition: CheckGatherAxis ran
+//for this axis (its diagnostics fire before the indices operand is
+//read, fixing the diagnostic precedence). The diagnostics name the
+//gather family throughout — the sugar surfaces show the lowering
+//target's wording, as the v0.14.2 write sugar already did with
+//"tensor.index.scatter".
+template <typename T>
+void GatherBody(NativeHost* host, uint8_t* ret, NativeArrayView &va,
+                int32_t axis, int32_t along, NativeArrayView vIdx)
+{
+    ValidateIndexArray(host, vIdx, "tensor.kernel.gather");
+    {
+        const NativeArrayView operands[] = {va, vIdx};
+        AssertSameDevice(host, operands, 2);
+    }
+    //Metadata staging (plan C4): the index count determines the out
+    //shape and the slot reads the values — stage a device-resident
+    //indices view to host first (memcpy under mirror, D2H under cuda).
+    std::vector<uint8_t> idxStage;
+    vIdx = StageOperandToHost(host, vIdx, &idxStage);
+    //The bounds check rides the staged indices (both bounds, no wrap —
+    //the CPU walk's wording verbatim); with the indices host-side
+    //anyway this makes the device kernel a pure copy.
+    {
+        const int32_t* cells =
+            static_cast<const int32_t*>(vIdx.data);
+        for (int64_t i = 0; i < vIdx.elemCount; ++i) {
+            const int32_t index = cells[vIdx.offset + i];
+            if (index < 0 || index >= along)
+                Raise(host, NEXC_OutOfBounds,
+                    "tensor.kernel.gather: index " + std::to_string(index)
+                    + " out of bounds for axis " + std::to_string(axis)
+                    + " with size " + std::to_string(along));
+        }
+    }
+    int32_t outDims[nlang::kMaxArrayRank];
+    int32_t outRank = va.rank - 1;
+    if (va.rank == 1)
+    {
+        outRank = 1;
+        outDims[0] = static_cast<int32_t>(vIdx.elemCount);
+    }
+    else
+    {
+        outRank = GatherOutShape(host, va, axis, vIdx.elemCount, outDims);
+    }
+    //v0.14.3 (D1): the device-resident source routes to the device
+    //take-per-position kernel directly (the R5 host-walk staging was
+    //the kernel's placeholder — superseded); the indices ride the
+    //host-staged view and H2D inside the launcher.
+    const int32_t handle =
+        MintOutputLike(host, va.elemKind, outRank, outDims, va);
     NativeArrayView out;
     host->getArrayView(host, handle, &out);
-    T* outCells = static_cast<T*>(out.data);
-    const T* cells = static_cast<const T*>(va.data);
-    for (size_t i = 0; i < indices.size(); ++i)
-    {
-        const int32_t index = indices[i];
-        if (index < 0 || index >= along)
-            Raise(host, NEXC_OutOfBounds,
-                  "tensor.kernel.gather: index " + std::to_string(index)
-                  + " out of bounds for axis 0 with size "
-                  + std::to_string(along));
-        outCells[i] = cells[va.offset + index * va.strides[0]];
+    const TensorOps& ops = OpsForResidency(host, va);
+    if constexpr (std::is_same_v<T, float>) {
+        ops.gatherF32(host, va, axis, vIdx, out);
+    } else if constexpr (std::is_same_v<T, int32_t>) {
+        ops.gatherI32(host, va, axis, vIdx, out);
+    } else if constexpr (std::is_same_v<T, double>) {
+        ops.gatherF64(host, va, axis, vIdx, out);
+    } else {
+        ops.gatherI64(host, va, axis, vIdx, out);
     }
     ReturnInt(ret, handle);
 }
 
+//gather(a, axis, indices): the kind-dispatched entry parses the three
+//arguments and rides the shared body.
 template <typename T>
 void GatherKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
 {
     NativeArrayView va;
     ArgArray(host, args, 0, &va);
     const int32_t axis = ArgInt(args, 1);
-    if (axis < 0 || axis >= va.rank)
-        Raise(host, NEXC_Base, "tensor.kernel.gather: axis "
-              + std::to_string(axis) + " out of range for rank "
-              + std::to_string(va.rank));
-    //The empty guard keys on the GATHER AXIS being the zero dim — the
-    //shape whose non-axis count below would divide by zero; a zero-size
-    //source with a nonzero axis gathers empty (take-per-position).
-    const int32_t along = va.dims[axis];
-    if (along == 0)
-        Raise(host, NEXC_Base, "tensor.kernel.gather: empty array");
-    auto indices = ReadIndexArray(host, args, 2, "tensor.kernel.gather");
-    int32_t outDims[nlang::kMaxArrayRank];
-    int32_t outRank = va.rank - 1;
-    if (va.rank == 1)
-    {
-        outRank = 1;
-        outDims[0] = static_cast<int32_t>(indices.size());
-    }
-    else
-    {
-        outRank = GatherOutShape(host, va, axis, indices, outDims);
-    }
-    const int32_t handle =
-        NewArrayShaped(host, va.elemKind, outRank, outDims);
-    if (va.rank == 1)
-    {
-        GatherRank1<T>(host, va, along, indices, handle, ret);
-        return;
-    }
+    const int32_t along = CheckGatherAxis(host, va, axis);
+    NativeArrayView vIdx;
+    ArgArray(host, args, 2, &vIdx);
+    GatherBody<T>(host, ret, va, axis, along, vIdx);
+}
 
-    NativeArrayView out;
-    host->getArrayView(host, handle, &out);
-    T* outCells = static_cast<T*>(out.data);
-    const T* cells = static_cast<const T*>(va.data);
-    VisitGather(va, axis, indices,
-                [&](int64_t addr, int64_t flat, int32_t index) {
-        if (index < 0 || index >= along)
-            Raise(host, NEXC_OutOfBounds,
-                  "tensor.kernel.gather: index " + std::to_string(index)
-                  + " out of bounds for axis " + std::to_string(axis)
-                  + " with size " + std::to_string(along));
-        *outCells++ = cells[addr + index * va.strides[axis]];
-    });
-    ReturnInt(ret, handle);
+//gather1d(a, indices): the rank-1 positional selection — arg order
+//(a, indices) with axis 0 implicit, the shape of the v0.14.2
+//`a[indices] = values` write lowering. The rank gate names gather1d
+//(this entry's own surface), then the shared axis/empty check runs
+//before the indices operand is read (the gather family's diagnostic
+//precedence); everything from the index checks on rides the shared
+//gather body — including the host staging of device-resident operands
+//(see GatherBody's slot-read and device-route notes).
+template <typename T>
+void Gather1DKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
+{
+    NativeArrayView va;
+    ArgArray(host, args, 0, &va);
+    if (va.rank != 1)
+        Raise(host, NEXC_Base,
+            "tensor.index.gather1d: expected a rank-1 array "
+            "(use tensor.kernel.gather for axis selection)");
+    const int32_t along = CheckGatherAxis(host, va, 0);
+    NativeArrayView vIdx;
+    ArgArray(host, args, 1, &vIdx);
+    GatherBody<T>(host, ret, va, 0, along, vIdx);
 }
 
 //argmax/argmin(a, axis): int32 index array over the non-axis dims,
-//first-max/min tie along the scan.
+//first-max/min tie along the scan. The dispatcher keeps the axis/rank/
+//empty validations and the mint.
 template <typename T>
 void ExtremeAxisIndicesKernel(NativeHost* host, uint8_t* ret,
                               const uint8_t* args, bool isMax)
@@ -231,48 +207,33 @@ void ExtremeAxisIndicesKernel(NativeHost* host, uint8_t* ret,
     NativeArrayView va;
     ArgArray(host, args, 0, &va);
     const int32_t axis = ArgInt(args, 1);
-    if (axis < 0 || axis >= va.rank)
-        Raise(host, NEXC_Base, std::string(who) + ": axis "
-              + std::to_string(axis) + " out of range for rank "
-              + std::to_string(va.rank));
+    RejectAxisOutOfRange(host, who, va, axis);
     //The axis arm needs rank >= 2 (the max/min family precedent): the
     //result drops the axis dim, and rank-1 would need a scalar return
     //the Array-typed surface cannot spell.
     if (va.rank == 1)
         Raise(host, NEXC_Base, std::string(who)
               + ": rank-1 arrays have no axis arm");
-    if (va.elemCount == 0)
-        Raise(host, NEXC_Base, std::string(who) + ": empty array");
+    RejectZeroSizeSource(host, who, va);
 
-    const int32_t along = va.dims[axis];
-    const int64_t outer = va.elemCount / along;
     const int32_t outRank = va.rank - 1;
     int32_t outDims[nlang::kMaxArrayRank];
     AxisRemovedDims(va, axis, outDims);
-    const int32_t handle = NewArrayShaped(host, NEK_Int32, outRank,
-                                          outDims);
+    const int32_t handle = MintOutputLike(host, NEK_Int32, outRank,
+                                          outDims, va);
     NativeArrayView out;
     host->getArrayView(host, handle, &out);
-    int32_t* outCells = static_cast<int32_t*>(out.data);
-    const T* cells = static_cast<const T*>(va.data);
-
-    int64_t idx[nlang::kMaxArrayRank] = {0};
-    int64_t addr = va.offset;
-    for (int64_t f = 0; f < outer; ++f)
-    {
-        outCells[f] = AxisExtremeIndexAt(cells, addr, along,
-            va.strides[axis], isMax);
-        //Advance the non-axis odometer (innermost first), the same
-        //step the axis reduction kernels use.
-        AxisRemovedAdvance(va, axis, outRank, outDims, idx, &addr);
-    }
+    OpsForResidency(host, va).argmaxI32(host, isMax, va, axis,
+                                               out);
     ReturnInt(ret, handle);
 }
 
 //eq(a, b): broadcast elementwise equality, int32 0/1 out. Same-kind
-//pairs (the binary family rule); IEEE ==/!= for floats.
+//pairs (the binary family rule); IEEE ==/!= for floats. The dispatcher
+//keeps the kind gate, the broadcast shape and the mint.
 template <typename T>
-void EqKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
+void EqKernel(NativeHost* host, uint8_t* ret, const uint8_t* args,
+              CompareOp op)
 {
     NativeArrayView va;
     NativeArrayView vb;
@@ -282,32 +243,28 @@ void EqKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
         Raise(host, NEXC_Base, "tensor.kernel.eq: element type mismatch");
     int32_t outDims[nlang::kMaxArrayRank];
     const int32_t outRank = BroadcastShapes(host, va, vb, outDims);
-    const int32_t handle = NewArrayShaped(host, NEK_Int32, outRank,
-                                          outDims);
+    const int32_t handle = MintOutputLike(host, NEK_Int32, outRank,
+                                          outDims, va);
     NativeArrayView out;
     host->getArrayView(host, handle, &out);
-    const T* ca = static_cast<const T*>(va.data);
-    const T* cb = static_cast<const T*>(vb.data);
-    int32_t* cout = static_cast<int32_t*>(out.data);
-    int64_t idx[nlang::kMaxArrayRank] = {0};
-    int64_t addA = va.offset;
-    int64_t addB = vb.offset;
-    int32_t sa[nlang::kMaxArrayRank];
-    int32_t sb[nlang::kMaxArrayRank];
-    BroadcastStrides(va, outRank, sa);
-    BroadcastStrides(vb, outRank, sb);
-    for (int64_t i = 0; i < out.elemCount; ++i)
-    {
-        cout[i] = ca[addA] == cb[addB] ? 1 : 0;
-        BroadcastAdvance(sa, sb, outDims, outRank, idx, &addA, &addB);
+    const TensorOps& ops = OpsForResidency(host, va);
+    if constexpr (std::is_same_v<T, float>) {
+        ops.compareF32(host, op, va, vb, out);
+    } else if constexpr (std::is_same_v<T, double>) {
+        ops.compareF64(host, op, va, vb, out);
+    } else if constexpr (std::is_same_v<T, int32_t>) {
+        ops.compareI32(host, op, va, vb, out);
+    } else {
+        ops.compareI64(host, op, va, vb, out);
     }
     ReturnInt(ret, handle);
 }
 
 //oneHot(labels, n): float[len, n], row i ones at labels[i]. The
-//labels ride their recorded strides (a slice view's element zero sits
-//offset elements into the owner — a direct data[i] read would take
-//labels from the wrong place).
+//dispatcher keeps the rank/kind/class-count gates and the mint; the
+//labels STAGE to host first under a device backend (the cuda kernel
+//reads them from host memory), then the slot runs by the minted
+//output's residency.
 void OneHotKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
 {
     NativeArrayView v;
@@ -319,31 +276,13 @@ void OneHotKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
     if (n <= 0)
         Raise(host, NEXC_Base, "tensor.kernel.oneHot: class count must be "
               "positive");
-    const int32_t len = v.dims[0];
-    const int32_t* labels = static_cast<const int32_t*>(v.data);
-    int64_t addr = v.offset;
-    for (int32_t i = 0; i < len; ++i)
-    {
-        if (labels[addr] < 0 || labels[addr] >= n)
-            Raise(host, NEXC_OutOfBounds,
-                  "tensor.kernel.oneHot: label " + std::to_string(labels[addr])
-                  + " out of range for " + std::to_string(n)
-                  + " classes");
-        addr += v.strides[0];
-    }
-    int32_t outDims[2] = {len, n};
-    const int32_t handle = NewArrayShaped(host, NEK_Float32, 2, outDims);
+    std::vector<uint8_t> labelStage;
+    v = StageOperandToHost(host, v, &labelStage);
+    int32_t outDims[2] = {v.dims[0], n};
+    const int32_t handle = MintArray(host, NEK_Float32, 2, outDims);
     NativeArrayView out;
     host->getArrayView(host, handle, &out);
-    float* outCells = static_cast<float*>(out.data);
-    for (int32_t i = 0; i < len * n; ++i)
-        outCells[i] = 0.0f;
-    addr = v.offset;
-    for (int32_t i = 0; i < len; ++i)
-    {
-        outCells[static_cast<int64_t>(i) * n + labels[addr]] = 1.0f;
-        addr += v.strides[0];
-    }
+    OpsForResidency(host, out).oneHotI32(host, v, n, out);
     ReturnInt(ret, handle);
 }
 
@@ -369,6 +308,26 @@ void TensorGather(NativeHost* host, uint8_t* ret, const uint8_t* args,
         default:
             Raise(host, NEXC_Base,
                   "tensor.kernel.gather: unsupported element kind");
+    }
+}
+
+void TensorGather1D(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc)
+{
+    (void)argc;
+    switch (ElemKindOfArg(host, args, 0))
+    {
+        case NEK_Int32:
+            Gather1DKernel<int32_t>(host, ret, args); break;
+        case NEK_Int64:
+            Gather1DKernel<int64_t>(host, ret, args); break;
+        case NEK_Float32:
+            Gather1DKernel<float>(host, ret, args); break;
+        case NEK_Float64:
+            Gather1DKernel<double>(host, ret, args); break;
+        default:
+            Raise(host, NEXC_Base,
+                  "tensor.index.gather1d: unsupported element kind");
     }
 }
 
@@ -420,24 +379,129 @@ void TensorArgMin(NativeHost* host, uint8_t* ret, const uint8_t* args,
     }
 }
 
+void TensorCmp(NativeHost* host, uint8_t* ret, const uint8_t* args,
+               int argc, CompareOp op);
+
 void TensorEq(NativeHost* host, uint8_t* ret, const uint8_t* args,
               int argc)
+{
+    (void)argc;
+    TensorCmp(host, ret, args, argc, CompareOp::Eq);
+}
+
+//The shared compare entry: one native, six ops (the op rides as the
+//third int argument from the stdlib wrappers; tensor.eq passes Eq
+//directly). The who prefix keeps each wrapper's diagnostics named.
+void TensorCmp(NativeHost* host, uint8_t* ret, const uint8_t* args,
+               int argc, CompareOp op)
 {
     (void)argc;
     switch (ElemKindOfArg(host, args, 0))
     {
         case NEK_Int32:
-            EqKernel<int32_t>(host, ret, args); break;
+            EqKernel<int32_t>(host, ret, args, op); break;
         case NEK_Int64:
-            EqKernel<int64_t>(host, ret, args); break;
+            EqKernel<int64_t>(host, ret, args, op); break;
         case NEK_Float32:
-            EqKernel<float>(host, ret, args); break;
+            EqKernel<float>(host, ret, args, op); break;
         case NEK_Float64:
-            EqKernel<double>(host, ret, args); break;
+            EqKernel<double>(host, ret, args, op); break;
         default:
-            Raise(host, NEXC_Base, "tensor.kernel.eq: unsupported element kind");
+            Raise(host, NEXC_Base,
+                  "tensor.compare: unsupported element kind");
     }
 }
+
+//The five op adapters behind the ne/gt/ge/lt/le native spellings (the
+//op is prebound; the kind rides the argument views).
+void TensorNe(NativeHost* host, uint8_t* ret, const uint8_t* args,
+              int argc) { TensorCmp(host, ret, args, argc, CompareOp::Ne); }
+
+//The scalar-arm adapters: (a, scalar) with the kind riding arg0's view
+//(the scalar cell is read per the array's element kind — the float
+//half-cell rule the uniform family pinned). The mask out mints with
+//the array's shape.
+template <typename T>
+void CmpScalarKernel(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                     CompareOp op)
+{
+    NativeArrayView va;
+    ArgArray(host, args, 0, &va);
+    const int32_t handle = MintOutputLike(host, NEK_Int32, va.rank,
+        va.dims, va);
+    NativeArrayView out;
+    host->getArrayView(host, handle, &out);
+    const TensorOps& ops = OpsForResidency(host, va);
+    if constexpr (std::is_same_v<T, float>) {
+        ops.compareScalarF32(host, op, va, ArgFloat(args, 1), out);
+    } else if constexpr (std::is_same_v<T, double>) {
+        ops.compareScalarF64(host, op, va, ArgDouble(args, 1), out);
+    } else if constexpr (std::is_same_v<T, int32_t>) {
+        ops.compareScalarI32(host, op, va, ArgInt(args, 1), out);
+    } else {
+        ops.compareScalarI64(host, op, va, ArgLong(args, 1), out);
+    }
+    ReturnInt(ret, handle);
+}
+
+void TensorCmpScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                     int argc, CompareOp op)
+{
+    (void)argc;
+    switch (ElemKindOfArg(host, args, 0))
+    {
+        case NEK_Int32:
+            CmpScalarKernel<int32_t>(host, ret, args, op); break;
+        case NEK_Int64:
+            CmpScalarKernel<int64_t>(host, ret, args, op); break;
+        case NEK_Float32:
+            CmpScalarKernel<float>(host, ret, args, op); break;
+        case NEK_Float64:
+            CmpScalarKernel<double>(host, ret, args, op); break;
+        default:
+            Raise(host, NEXC_Base,
+                  "tensor.compare: unsupported element kind");
+    }
+}
+
+void TensorEqScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc)
+{
+    TensorCmpScalar(host, ret, args, argc, CompareOp::Eq);
+}
+void TensorNeScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc)
+{
+    TensorCmpScalar(host, ret, args, argc, CompareOp::Ne);
+}
+void TensorGtScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc)
+{
+    TensorCmpScalar(host, ret, args, argc, CompareOp::Gt);
+}
+void TensorGeScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc)
+{
+    TensorCmpScalar(host, ret, args, argc, CompareOp::Ge);
+}
+void TensorLtScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc)
+{
+    TensorCmpScalar(host, ret, args, argc, CompareOp::Lt);
+}
+void TensorLeScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc)
+{
+    TensorCmpScalar(host, ret, args, argc, CompareOp::Le);
+}
+void TensorGt(NativeHost* host, uint8_t* ret, const uint8_t* args,
+              int argc) { TensorCmp(host, ret, args, argc, CompareOp::Gt); }
+void TensorGe(NativeHost* host, uint8_t* ret, const uint8_t* args,
+              int argc) { TensorCmp(host, ret, args, argc, CompareOp::Ge); }
+void TensorLt(NativeHost* host, uint8_t* ret, const uint8_t* args,
+              int argc) { TensorCmp(host, ret, args, argc, CompareOp::Lt); }
+void TensorLe(NativeHost* host, uint8_t* ret, const uint8_t* args,
+              int argc) { TensorCmp(host, ret, args, argc, CompareOp::Le); }
 
 void TensorOneHot(NativeHost* host, uint8_t* ret, const uint8_t* args,
                   int argc)
@@ -446,4 +510,4 @@ void TensorOneHot(NativeHost* host, uint8_t* ret, const uint8_t* args,
     OneHotKernel(host, ret, args);
 }
 
-} //namespace tensor
+} // namespace tensor

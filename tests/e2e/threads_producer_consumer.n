@@ -70,7 +70,7 @@ int main() {
     thread.join(w2);
     thread.join(w3);
     thread.join(w4);
-    io.print("consumed=" + t.consumed.toString()
+    io.printLine("consumed=" + t.consumed.toString()
         + " sum=" + t.checksum.toString());
     if (t.consumed == 50 && t.checksum == 3100) {
         return 0;

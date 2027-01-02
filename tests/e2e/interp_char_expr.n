@@ -1,0 +1,5 @@
+// A char literal inside ${...}.
+int main() {
+    string s = "${'a'}";
+    return s.length();
+}

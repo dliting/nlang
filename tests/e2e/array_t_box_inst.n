@@ -37,7 +37,7 @@ int main() {
         Object r = c.asT(obs2);
         acc = acc + 4;             // wrong: a cross-instantiation must not pass
     } catch (InvalidCastException e) { acc = acc + 8; }
-    if (acc == 1 + 8) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 8) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

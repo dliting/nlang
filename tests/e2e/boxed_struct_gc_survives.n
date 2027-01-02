@@ -28,6 +28,6 @@ int main() {
     Named back = o as Named;
     assert(back.name == "payload-keep");
     assert(back.n == 41);
-    io.print("gc-ok");
+    io.printLine("gc-ok");
     return 0;
 }

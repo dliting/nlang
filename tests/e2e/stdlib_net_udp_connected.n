@@ -11,6 +11,6 @@ int main() {
     if (b.recv(buf, 5000) != 3 || io.fromBytes(buf) != "rel") { return 1; }
     if (a.peerAddress() != "127.0.0.1" || a.peerPort() != b.localPort()) { return 2; }
     a.close(); b.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

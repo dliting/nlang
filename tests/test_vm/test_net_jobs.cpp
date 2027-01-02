@@ -51,10 +51,21 @@ static void TestReleasedFreesOnDone() {
     CHECK(table.FindOwn(kNetJobIcmp, 1) == j2);
 }
 
+//v0.16.28 item B: the missed-wake classifier's truth table.
+static void TestPingWakeWasMissed() {
+    CHECK(!PingWakeWasMissed(true, 4000, 100));   //byte-woken: never
+    CHECK(PingWakeWasMissed(false, 4000, 4000));  //drain-empty, at deadline
+    CHECK(PingWakeWasMissed(false, 4000, 5000));  //drain-empty, past deadline
+    CHECK(!PingWakeWasMissed(false, 4000, 3999)); //race loser: not counted
+    CHECK(PingWakeWasMissed(false, 0, 1234));     //deadline-free: coarse arm
+    CHECK(!PingWakeWasMissed(true, 0, 1234));     //byte-woken, no deadline
+}
+
 int main() {
     TestFindOwnAdoptsLiveRecord();
     TestFindOwnSkipsReleased();
     TestReleasedFreesOnDone();
+    TestPingWakeWasMissed();
     std::printf(g_failures ? "FAILED %d\n" : "ok\n", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -13,7 +13,7 @@ from time import perf_counter
 
 from verification_samples import ROOT, samples
 
-SCHEMA = 2
+SCHEMA = 3
 SOLVER_MS = 5000
 PROCESS_SECONDS = 90
 GRAPH_KEYS = ("declarations", "calls", "implementations", "effects")
@@ -25,7 +25,7 @@ def digest(path):
 
 
 def run(argv, cwd):
-    return subprocess.run(argv, cwd=cwd, input=b"", capture_output=True, timeout=PROCESS_SECONDS,
+    return subprocess.run(argv, cwd=cwd, input="", capture_output=True, timeout=PROCESS_SECONDS,
                           text=True, encoding="utf8", errors="replace")
 
 
@@ -81,9 +81,11 @@ def validate_case(item):
                        for check in report_checks(report)])
     if not observed or observed != expected["checks"]:
         raise ValueError(f"unexpected verification obligations: {observed}")
-    blocked = any(row[-1] in ("Failed", "Unsupported") for row in expected["checks"])
-    if (report["gate"] != ("blocked" if blocked else "passed") or
-            item["exit"] != int(blocked) or report["mode"] != expected["mode"]):
+    #v0.16.32 sec2: gate and exit are independent axes, pinned as
+    #reviewed facts per sample (a blocked gate can carry exit 2 when no
+    #row failed and the remainder is merely 未能检查完).
+    if (report["gate"] != expected["gate"] or item["exit"] != expected["verify_exit"]
+            or report["mode"] != expected["mode"]):
         raise ValueError("gate, exit code or mode changed")
     if not all(isinstance(report["summary"][k], list) for k in GRAPH_KEYS):
         raise ValueError("invalid summary")

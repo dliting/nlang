@@ -20,7 +20,7 @@ int main() {
     int q = 0;
     int r = 0;
     divmod(17, 5, q, r);            // q=3, r=2
-    io.print("17 = 5*" + q + " + " + r);
+    io.printLine("17 = 5*" + q + " + " + r);
     if (add(q) == 13 && r == 2)     // b defaults to 10
         return 13;
     return 1;
@@ -77,8 +77,8 @@ implementation: a free native is keyed `<package>.<name>`, and the
 command-line tools locate `nlang_<segment>.dll` on the search path —
 `segment` being the part of `<package>` before the first dot (§7.5)
 — while an embedding host registers implementations by name.
-The standard library's `io.print` is exactly such a native (declared
-`native void print(string)` in `stdlib/io.n`, implemented in
+The standard library's `io.printLine` is exactly such a native (declared
+`native void printLine(string)` in `stdlib/io.n`, implemented in
 `nlang_io.dll`). The call goes straight to the built-in implementation without a
 function call on the NLang side (no call-stack entry); NLang-side wrappers like `quad` are ordinary functions.
 
@@ -98,8 +98,8 @@ import io;
 import utils.helper;
 
 int main() {
-    io.print(twice(21));            // same-directory helper.n: unqualified call, no import
-    io.print(utils.helper.answer());// subdirectory: module-path-qualified after import
+    io.printLine(twice(21));            // same-directory helper.n: unqualified call, no import
+    io.printLine(utils.helper.answer());// subdirectory: module-path-qualified after import
     if (utils.helper.answer() == 42)
         return 42;
     return 1;
@@ -141,7 +141,7 @@ The full project-file reference is on the [ncc](../cli-tools/ncc.md)
 page. The standard library packages (`io`/`math`/`fs`/`thread`/
 `concurrent`) also require an `import`
 before use — that is the `import io;` at the top of every snippet on
-this page that calls `io.print`; omitting it produces the compile error
+this page that calls `io.printLine`; omitting it produces the compile error
 `Package 'io' is not imported`.
 
 `import` also supports recursive wildcards: `import utils.*;` imports

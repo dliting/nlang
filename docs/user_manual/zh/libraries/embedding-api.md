@@ -52,7 +52,7 @@ nlang::Interpreter itp;
 itp.addImportDir("path/to/stdlib");   //进程内嵌入不自动发现标准库
 itp.setOutputHandler(
     [](const char* s) { std::printf("%s", s); }, nullptr);
-int rc = itp.runSource("import io; io.print(6*7);");   //rc == 0
+int rc = itp.runSource("import io; io.printLine(6*7);");   //rc == 0
 ```
 
 要`import io`，先把标准库目录加入导入路径——库声明与包的解析走`addImportDir`给出的目录，`runFile`形态下脚本所在目录还会自动加入搜索（进程内嵌入不读`NLANG_PATH`，也不搜索宿主可执行文件目录或当前目录）；原生模块（`nlang_io.dll`等）的解析同样走导入目录，但可执行文件所在目录恒居原生搜索表首位——残留该处的旧版DLL会遮蔽导入目录里的副本。典型部署是把`stdlib`目录——`.n`声明、`io.npkg`等领域包、原生动态链接库（DLL，dynamic-link library）——整个放到应用数据目录，启动时`addImportDir`一次。
@@ -72,7 +72,7 @@ nlang::Value t = itp.call("script.getTimeout", {});   //30
 ```cpp
 nlang::ScriptOptions opts;
 opts.importDirs.push_back("path/to/stdlib");
-int rc = nlang::runScript("import io; io.print(\"hi\");", opts);
+int rc = nlang::runScript("import io; io.printLine(\"hi\");", opts);
 ```
 
 `runScript`/`runScriptFile`内部新建解释器、执行、销毁，不保留状态；需要宿主函数或跑后`call`时请用完整的`Interpreter`流程。顶层`return`建议取0-255：进程退出码按32位原值传递，POSIX shell只观察低8位（见[程序的进入与退出](../specification/09-execution-model/exit-codes.md)）。
@@ -157,7 +157,7 @@ nlang::Value sum = itp.call("mymod.sumList", {v});
 
 ## 8. 输入输出重定向
 
-`setOutputHandler(out, err)`把脚本的`io.print`与`io.eprint`分别转发到两个回调（文本按Unicode转换格式（UTF-8，Unicode Transformation Format）字节到达）；两个回调都为空即卸装，回到真实的标准流。回调在执行线程上触发，运行期间不持全局锁——并发输出经控制台互斥量串行，保持短小可减少排队；回调不得抛异常。输入侧默认无通道：脚本首次`io.readLine`抛出可捕获的`IOException`；宿主注入输入属于后续开发内容。
+`setOutputHandler(out, err)`把脚本的`io.printLine`与`io.eprintLine`分别转发到两个回调（文本按Unicode转换格式（UTF-8，Unicode Transformation Format）字节到达）；两个回调都为空即卸装，回到真实的标准流。回调在执行线程上触发，运行期间不持全局锁——并发输出经控制台互斥量串行，保持短小可减少排队；回调不得抛异常。输入侧默认无通道：脚本首次`io.readLine`抛出可捕获的`IOException`；宿主注入输入属于后续开发内容。
 
 ```cpp
 itp.setOutputHandler(

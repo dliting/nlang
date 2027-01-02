@@ -10,12 +10,12 @@ interface Pair<T, U> {
     public static T echo(T v) { return v; }
 }
 class Both implements Pair<int, string> {
-    public int first(int a, string b) { return a; }
-    public string second(int a, string b) { return b; }
+    public override int first(int a, string b) { return a; }
+    public override string second(int a, string b) { return b; }
 }
 class SwapPair implements Pair<string, int> {
-    public string first(string a, int b) { return a; }
-    public int second(string a, int b) { return b; }
+    public override string first(string a, int b) { return a; }
+    public override int second(string a, int b) { return b; }
 }
 int main() {
     Pair<int, string> p = Both();

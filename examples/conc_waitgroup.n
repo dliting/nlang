@@ -58,7 +58,7 @@ int main() {
     thread.join(tc);
     thread.join(td);
     int total = t.sum;
-    io.print("fan-out complete, total ${total}");
+    io.printLine("fan-out complete, total ${total}");
     if (total == 100) {
         return 18;
     }

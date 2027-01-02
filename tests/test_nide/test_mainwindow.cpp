@@ -88,7 +88,7 @@ const char* const kDebugSource =
     "import io;\n"
     "\n"
     "public int main() {\n"
-    "    io.print(\"hi\");\n"
+    "    io.printLine(\"hi\");\n"
     "    int total = 40;\n"
     "    total = total + 2;\n"
     "    return 42;\n"
@@ -924,7 +924,7 @@ private slots:
         writeFile(srcPath,
             "import io;\n"
             "public int main() {\n"
-            "    io.print(\"hi\");\n"
+            "    io.printLine(\"hi\");\n"
             "    return 0;\n"
             "}\n");
 
@@ -934,7 +934,7 @@ private slots:
         CodeEditor* src = currentCode(window);
         QVERIFY(src != nullptr);
 
-        // Put the cursor inside "print" on the io.print line.
+        // Put the cursor inside "print" on the io.printLine line.
         QTextBlock block = src->document()->findBlockByNumber(2);
         QVERIFY(block.isValid());
         const int nameCol = block.text().indexOf("print");
@@ -962,7 +962,7 @@ private slots:
         writeFile(srcPath,
             "import io;\n"
             "public int main() {\n"
-            "    io.print(\"hi\");\n"
+            "    io.printLine(\"hi\");\n"
             "    return 0;\n"
             "}\n");
 
@@ -994,7 +994,7 @@ private slots:
         writeFile(srcPath,
             "import io;\n"
             "public int main() {\n"
-            "    io.print(\"hi\");\n"
+            "    io.printLine(\"hi\");\n"
             "    return 0;\n"
             "}\n");
 
@@ -1595,12 +1595,15 @@ private slots:
         const QString oldPath = QDir(dir.path()).filePath("App/main.n");
         const QString newPath = QDir(dir.path()).filePath("App/renamed.n");
 
-        //An external read handle blocks both the disk rename AND any
-        //write through the old path (verified the hard way: Windows
-        //denies the write too), so the save check runs after the lock
-        //is released -- success paths open no dialogs.
+        //An external read handle's effect follows the host's locking
+        //semantics: Windows enforces it (blocks both the disk rename
+        //AND any write through the old path — verified the hard way),
+        //so the rename fails, a warning dialog opens, and everything
+        //stays on the old path. POSIX locks are advisory: the rename
+        //succeeds and everything follows the new name.
         QFile lock(oldPath);
         QVERIFY(lock.open(QIODevice::ReadOnly));
+#ifdef _WIN32
         inExec([&] { answerMessageBox(QMessageBox::Ok); });  // warning
         renameViaTree(window, "renamed.n");
 
@@ -1614,6 +1617,20 @@ private slots:
         currentCode(window)->appendPlainText("// still here\n");
         act(window, "actSaveFile")->trigger();
         QVERIFY(readTextFile(oldPath).contains("// still here"));
+#else
+        renameViaTree(window, "renamed.n");
+
+        QVERIFY(!QFileInfo::exists(oldPath));
+        QVERIFY(QFileInfo::exists(newPath));
+        QCOMPARE(firstFileIndex(window).data().toString(),
+                 QString("renamed.n"));
+        //The editor retargeted to the new name: a later edit saves the
+        //new path (no warning dialog opens on the success path).
+        lock.close();
+        currentCode(window)->appendPlainText("// moved\n");
+        act(window, "actSaveFile")->trigger();
+        QVERIFY(readTextFile(newPath).contains("// moved"));
+#endif
     }
 
     void testRenameCaseVariantChangesCasingEverywhere() {
@@ -3013,7 +3030,7 @@ private slots:
         writeFile(QDir(dir.path()).filePath("App/main.n"),
             "import io;\n"
             "public int main() {\n"
-            "    io.print('\xE4\xB8\xAD');\n"  // '中' as raw UTF-8
+            "    io.printLine('\xE4\xB8\xAD');\n"  // '中' as raw UTF-8
             "    return 42;\n"
             "}\n");
 
@@ -3047,7 +3064,7 @@ private slots:
             "public int main() {\n"
             "    io.write(\"Name: \");\n"
             "    string n = io.readLine();\n"
-            "    io.print(\"Hi \" + n);\n"
+            "    io.printLine(\"Hi \" + n);\n"
             "    return 7;\n"
             "}\n");
 
@@ -3104,7 +3121,7 @@ private slots:
             "public int main() {\n"
             "    io.write(\"Name: \");\n"
             "    string n = io.readLine();\n"
-            "    io.print(\"Hi \" + n);\n"
+            "    io.printLine(\"Hi \" + n);\n"
             "    return 0;\n"
             "}\n");
         inExec([&path] { acceptFileDialog(path); });
@@ -3435,7 +3452,7 @@ private slots:
         };
         QTRY_VERIFY_WITH_TIMEOUT(hasTotalRow(), 10000);
         //Program output landed on the terminal before the pause --
-        //verbatim: io.print rides in as a text half plus a newline half,
+        //verbatim: io.printLine rides in as a text half plus a newline half,
         //so the reset screen holds exactly "hi" (ScreenText drops
         //trailing blank rows; the newline only moved the cursor).
         QCOMPARE(runTerminal(window)->screenText(), std::string("hi"));

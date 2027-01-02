@@ -240,7 +240,7 @@ const char* kHappyProgram =
     "  if (alib.twice(5) != 10) return 1;\n"
     "  if (alib.quad(3) != 12) return 2;\n"
     "  if (alib.fact(5) != 120) return 3;\n"
-    "  io.print(\"ok\");\n"
+    "  io.printLine(\"ok\");\n"
     "  return 0;\n"
     "}\n";
 
@@ -353,7 +353,7 @@ const char* kTypeProgram =
     "  if (q.manhattan() != 7) return 3;\n"
     "  alib.Color c = alib.Color.Green;\n"
     "  if (c != alib.Color.Green) return 4;\n"
-    "  io.print(\"ok\");\n"
+    "  io.printLine(\"ok\");\n"
     "  return 0;\n"
     "}\n";
 
@@ -387,8 +387,8 @@ const char* kInheritLibSource =
     "  public virtual string kind() { return \"animal\"; }\n"
     "}\n"
     "class Dog : Animal {\n"
-    "  public int legs() { return 4; }\n"
-    "  public string kind() { return \"dog\"; }\n"
+    "  public override int legs() { return 4; }\n"
+    "  public override string kind() { return \"dog\"; }\n"
     "}\n";
 
 const char* kInheritProgram =
@@ -402,7 +402,7 @@ const char* kInheritProgram =
     "  alib.Animal a = d;\n"
     "  if (a.legs() != 4) return 2;\n"
     "  if (a.kind() != \"dog\") return 3;\n"
-    "  io.print(\"ok\");\n"
+    "  io.printLine(\"ok\");\n"
     "  return 0;\n"
     "}\n";
 
@@ -430,7 +430,7 @@ const char* kIfaceLibSource =
     "  public Square(int s) {\n"
     "    this.side = s;\n"
     "  }\n"
-    "  public int area() {\n"
+    "  public override int area() {\n"
     "    return side * side;\n"
     "  }\n"
     "}\n";
@@ -442,7 +442,7 @@ const char* kIfaceProgram =
     "  alib.Square s = alib.Square(3);\n"
     "  alib.IShape sh = s;\n"
     "  if (sh.area() != 9) return 1;\n"
-    "  io.print(\"ok\");\n"
+    "  io.printLine(\"ok\");\n"
     "  return 0;\n"
     "}\n";
 
@@ -474,7 +474,7 @@ const char* kEnumMethodProgram =
     "int main() {\n"
     "  alib.Rank r = alib.Rank.High;\n"
     "  if (r.doubled() != 2) return 1;\n"
-    "  io.print(\"ok\");\n"
+    "  io.printLine(\"ok\");\n"
     "  return 0;\n"
     "}\n";
 
@@ -509,7 +509,7 @@ const char* kRootModuleProgram =
     "  other.Box b;\n"
     "  b.a = 2;\n"
     "  b.b = 5;\n"
-    "  io.print(other.total(b));\n"
+    "  io.printLine(other.total(b));\n"
     "  return 0;\n"
     "}\n";
 
@@ -581,7 +581,7 @@ static void TestQualifiedBaseAndCast() {
           "int main() {\n"
           "  D d = D();\n"
           "  alib.B b = d as alib.B;\n"
-          "  io.print(b.get());\n"
+          "  io.printLine(b.get());\n"
           "  return d.bump() - 11;\n"
           "}\n" } });
     CapturingIo cap;
@@ -671,7 +671,7 @@ static void TestSameNameLibraryAndRootTypeIsolated() {
           "int main() {\n"
           "  alib.Point p = alib.Point();\n"
           "  p.x = 1; p.y = 2;\n"
-          "  io.print(p.sum());\n"
+          "  io.printLine(p.sum());\n"
           "  return p.sum() - 3;\n"
           "}\n" } });
     CHECK(!compileDir(dir),
@@ -1015,7 +1015,7 @@ static void TestUserObjectDispatch() {
           "class Object {\n"
           "  public int tag;\n"
           "  public int bumped() { return tag + 1; }\n"
-          "  public string toString() { return \"user-object\"; }\n"
+          "  public override string toString() { return \"user-object\"; }\n"
           "}\n" },
         { "main.n",
           "import io;\n"
@@ -1023,8 +1023,8 @@ static void TestUserObjectDispatch() {
           "int main() {\n"
           "  alib.Object o = alib.Object();\n"
           "  o.tag = 5;\n"
-          "  io.print(o.bumped());\n"
-          "  io.print(o.toString());\n"
+          "  io.printLine(o.bumped());\n"
+          "  io.printLine(o.toString());\n"
           "  return o.bumped() - 6;\n"
           "}\n" } });
     CapturingIo cap;

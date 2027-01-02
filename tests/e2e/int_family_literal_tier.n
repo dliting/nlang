@@ -2,7 +2,7 @@
 // literal is long, beyond int64 it is ulong.
 import io;
 int main() {
-    io.print(5000000000);
-    io.print(18446744073709551615);
+    io.printLine(5000000000);
+    io.printLine(18446744073709551615);
     return 0;
 }

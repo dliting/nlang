@@ -3,7 +3,7 @@ import lib;
 class BigSquare implements Shape {
     public int side;
     public void init(int s) { side = s; }
-    public int area() { return side * side * 4; }
+    public override int area() { return side * side * 4; }
 }
 
 int main() {

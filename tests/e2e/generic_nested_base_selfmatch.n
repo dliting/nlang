@@ -17,7 +17,7 @@ int main() {
     } catch (InvalidCastException e) {
         acc = acc + 2;
     }
-    io.print("acc=" + acc.toString());
-    if (acc == 1) io.print("ok");
+    io.printLine("acc=" + acc.toString());
+    if (acc == 1) io.printLine("ok");
     return acc;
 }

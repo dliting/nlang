@@ -17,10 +17,10 @@ int main() {
     string b = u.toString();
     string c = arr.toString();
     string d = uarr.toString();
-    io.print(a);
-    io.print(b);
-    io.print(c);
-    io.print(d);
+    io.printLine(a);
+    io.printLine(b);
+    io.printLine(c);
+    io.printLine(d);
     if (a == "5000000000" && b == "3000000000"
         && c == "[9223372036854775807, -1]" && d == "[4000000000]")
         return 0;

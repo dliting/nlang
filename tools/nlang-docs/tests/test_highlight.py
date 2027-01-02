@@ -10,6 +10,7 @@ from pygments.token import Comment, Error, Keyword, Number, String  # noqa: E402
 
 from nlang_docs.highlight import (  # noqa: E402
     NLANG_CONSTANTS, NLANG_KEYWORDS, NLANG_TYPES, NLangLexer)
+from _site_env import needs_highlight_env  # noqa: E402
 
 _SCANNER = (Path(__file__).resolve().parents[3]
             / "src" / "compiler" / "grammar" / "nlang.l")
@@ -70,7 +71,7 @@ def test_realistic_program_has_no_error_tokens():
         "}\n"
         "\n"
         "void main() {\n"
-        "    io.print(\"sum: \" + add(1, 2));  // greet\n"
+        "    io.printLine(\"sum: \" + add(1, 2));  // greet\n"
         "}\n")
     errors = [t for t, v in _tokens(program) if v is Error]
     assert [] == errors
@@ -133,6 +134,7 @@ def _build_mini_site(tmp_path, page_md):
         capture_output=True, text=True, timeout=60, env=env)
 
 
+@needs_highlight_env
 def test_nlang_fences_get_colored_spans(tmp_path):
     r = _build_mini_site(tmp_path, "```nlang\nint x = 1;\n```\n")
     assert r.returncode == 0, r.stderr
@@ -140,6 +142,7 @@ def test_nlang_fences_get_colored_spans(tmp_path):
     assert '<span class="kt">int</span>' in html
 
 
+@needs_highlight_env
 def test_bare_fences_stay_uncolored(tmp_path):
     r = _build_mini_site(tmp_path, "```\nError: boom\n```\n")
     assert r.returncode == 0, r.stderr
@@ -147,6 +150,7 @@ def test_bare_fences_stay_uncolored(tmp_path):
     assert '<span class="kt">' not in html
 
 
+@needs_highlight_env
 def test_labeled_fence_path_still_forms_a_block(tmp_path):
     #Permanent guard for the #19 <path> label face: "```nlang main.n" is
     #not a strict superfences header (the path holds a '/', outside the

@@ -1,0 +1,5 @@
+import lib;
+int main() {
+    lib.Point.x = 9;
+    return 0;
+}

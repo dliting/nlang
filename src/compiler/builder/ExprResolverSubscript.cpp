@@ -11,7 +11,6 @@
 #include "SyntaxTree.h"
 #include "BuildEnvironment.h"
 #include "BuiltinNames.h"
-#include "ModuleRegistry.h"
 #include "ModuleBuilderChecks.h"
 #include <nlang/runtime/Config.h>
 #include <nlang/runtime/PrimitiveTypes.h>
@@ -35,7 +34,9 @@ namespace nlang
 bool ExprResolveAccessor::ResolveStringSubscript(SnSubscriptExpr &sn,
 	SnField *pBaseType)
 {
-	if (!pBaseType || pBaseType->Kind() != NK_String)
+	//Access's entry gate rejects the type-less base, so the binds
+	//below it never see a null type (v0.16.21 convergence).
+	if (pBaseType->Kind() != NK_String)
 		return false;
 	//v0.12.7 Task 11: slices view arrays; strings are immutable values.
 	for (auto *pIndex : sn.Indices())
@@ -83,7 +84,8 @@ bool ExprResolveAccessor::ResolveStringSubscript(SnSubscriptExpr &sn,
 bool ExprResolveAccessor::TryResolveContainerSubscript(SnSubscriptExpr &sn,
 	SnField *pBaseType)
 {
-	if (!pBaseType || pBaseType->Kind() != NK_ClassDecl)
+	//Access's entry gate rejects the type-less base (v0.16.21).
+	if (pBaseType->Kind() != NK_ClassDecl)
 		return false;
 	auto* pClass = static_cast<SnClassDecl*>(pBaseType);
 	if (!pClass->IsGenericInstantiation())
@@ -265,9 +267,22 @@ bool ExprResolveAccessor::TrySizedArrayCreation(SnSubscriptExpr &sn)
 //Every present part must resolve to an integer (enum masquerades as
 //Int32, mirroring CheckCreationDim's ladder); the item itself binds
 //Int32 so generic consumers see a resolved data expression.
+//v0.14.17: the slice-assign assembly re-resolves the statement's
+//already-resolved index nodes through a fresh SnSubscriptExpr, so an
+//already-resolved item early-returns instead of tripping the old
+//assertion (same skip discipline as Access(SnNameExpr&)). The node
+//carries its full products (EvalDataType + NF_Resolved; the parts
+//carry theirs), and every downstream consumer — SliceAxisCount, the
+//view binder, the emitter — reads node kind and stored state only,
+//so the early return drops nothing. Without it, EVERY slice
+//assignment form crashed assertion-bearing builds: the 0.14.8
+//corpora never registered in the e2e manifest, so no gate ever ran
+//them and Release's NDEBUG hid the crash (the re-resolution there
+//was idempotent by luck of every consumer reading stored state).
 void ExprResolveAccessor::Access(SnSliceItemExpr &sn)
 {
-	NLANG_ASSERT(!sn.IsResolved());
+	if (sn.IsResolved())
+		return;
 	SnExpression *parts[] = { sn.Head(), sn.Stop(), sn.Step() };
 	for (SnExpression *pPart : parts)
 	{
@@ -294,9 +309,34 @@ void ExprResolveAccessor::Access(SnSliceItemExpr &sn)
 	sn.AddFlags(NF_Resolved);
 }
 
+//v0.14.21: the fancy-read lowering (TryFancyReadLowering and its
+//helpers, ConsumeInvalidFancyRead and UnwindFancyReadPlan) lives in
+//ExprResolverFancyRead.cpp — the 500-line source-size-guard split of
+//the acceptor, same shape as the v0.13.7 ExprResolverArrayOps.cpp.
+
+//v0.16.21: the ONE judgment point for "the base never got a type".
+//A failed signature (an unresolved return type stops the signature,
+//so later parameters are never typed) leaves the base's EvalDataType
+//null, and every bind below reads the type's kind — the element bind
+//used to walk the null into ArrayInstantiationElem (the charset.n /
+//form/body.n standalone crash). Reject here with the base-kind
+//wording; none of the binds see a null type, and the four
+//single-caller in-family guards converge to this point.
+bool ExprResolveAccessor::RejectTypeLessBase(SnSubscriptExpr &sn,
+	SnField *pBaseType)
+{
+	if (pBaseType)
+		return false;
+	m_Env.Log(CLL_Error, sn.Location(),
+		"subscript requires an array, string, List or Dict base, "
+		"got \"null\".");
+	return true;
+}
+
 void ExprResolveAccessor::Access(SnSubscriptExpr &sn)
 {
 	NLANG_ASSERT(!sn.IsResolved());
+
 	//Resolve array expression (the 0.9.0 alias splice included).
 	if (!ResolveArrayBase(sn))
 		return;
@@ -305,34 +345,33 @@ void ExprResolveAccessor::Access(SnSubscriptExpr &sn)
 	if (TrySizedArrayCreation(sn))
 		return;
 
-	// A resolved expression may carry no value type: a void result (the
-	// null-means-void convention) or an earlier declaration error; neither
-	// shape can subscript after type syntax already tried sized creation.
-	auto* arrayType = sn.Array()->EvalDataType();
-	if (!arrayType)
-	{
-		if (sn.Array()->IsResolved() && !m_Env.HasError())
-			m_Env.Log(CLL_Error, sn.Array()->Location(),
-				"cannot subscript the result of void function \"%s\".",
-				sn.Array()->ToString().c_str());
-		return;
-	}
-
-	//Resolve every index (rank-1 subscripts hold exactly one). A resolved
-	//index with a null type is the same void-invoke convention: the null
-	//type flows on and fails the later bindings, matching the pre-guard
-	//behavior for string subscripts — keep it silent to avoid a second
-	//report when the binding family already speaks.
+	//Resolve every index (rank-1 subscripts hold exactly one). The
+	//slice-store lowering builds this subscript over indices the store
+	//statement has ALREADY resolved (the detach-and-adopt shape);
+	//resolution is context-free, so a resolved child is kept as-is —
+	//re-entering it would trip the per-kind entry asserts (a compound
+	//coordinate crashed, the ResolveStoreIndices guard is the same
+	//caller-side idiom).
 	for (auto *pIndex : sn.Indices())
 	{
-		pIndex->Accept(*m_pVisitor);
-		if (!pIndex->IsResolved() || (!pIndex->EvalDataType() && m_Env.HasError()))
+		if (!pIndex->IsResolved())
+			pIndex->Accept(*m_pVisitor);
+		if (!pIndex->IsResolved())
 			return;
 	}
 
+	//Look up arr.length-style access is handled by MemberExpr.
+	//For now, the result type of subscript is the element type.
+	auto* arrayType = sn.Array()->EvalDataType();
+	//v0.16.21: RejectTypeLessBase is the one type-less-base judgment
+	//point; the binds below never see a null type.
+	if (RejectTypeLessBase(sn, arrayType))
+		return;
 	if (ResolveStringSubscript(sn, arrayType))
 		return;
 	if (TryResolveContainerSubscript(sn, arrayType))
+		return;
+	if (TryFancyReadLowering(sn, arrayType))
 		return;
 	if (!BindSubscriptElemType(sn, arrayType))
 		return;
@@ -393,7 +432,10 @@ bool ExprResolveAccessor::BindSliceViewType(SnSubscriptExpr &sn)
 bool ExprResolveAccessor::BindSubscriptElemType(SnSubscriptExpr &sn,
 	SnField *pBaseType)
 {
-	if (pBaseType && pBaseType->Kind() == NK_ArrayTypeToken)
+	//Access's entry gate rejects the type-less base (v0.16.21), so
+	//pBaseType is non-null here and ArrayInstantiationElem below is
+	//safe.
+	if (pBaseType->Kind() == NK_ArrayTypeToken)
 	{
 		//Stage-2: the index count must equal the token rank — the named
 		//arity diagnostic replaces the old single-index assumption.
@@ -416,6 +458,18 @@ bool ExprResolveAccessor::BindSubscriptElemType(SnSubscriptExpr &sn,
 	{
 		//v0.12.7 generic spelling: the element is the type argument.
 		sn.EvalDataType(pGenElem);
+	}
+	else
+	{
+		//A subscript is a location read only over arrays, strings,
+		//List/Dict (handled before this gate) and fancy-selection
+		//lowerings. A scalar/struct/class value base used to reach
+		//codegen and die at run time as a null array handle.
+		m_Env.Log(CLL_Error, sn.Location(),
+			"subscript requires an array, string, List or Dict base, "
+			"got \"%s\".",
+			pBaseType->ToString().c_str());
+		return false;
 	}
 	return true;
 }

@@ -32,7 +32,7 @@ import utils.*;            // 递归通配符
 | 跨目录、同一项目，精确导入 | **是**（`import utils.helper;`） | 非限定名**或**限定名：`f()` / `utils.helper.f()` |
 | 跨目录、同一项目，通配导入 | **是**（`import utils.*;`） | 仅限定名：`utils.helper.f()` |
 | 外部模块 | **是**（`import lib;`） | 非限定名**或**限定名：`f()` / `lib.f()` |
-| 标准库`io`/`math`/`fs`/`thread`/`concurrent` | **是**（`import io;`） | 非限定名**或**限定名：`print(...)` / `io.print(...)` |
+| 标准库`io`/`math`/`fs`/`thread`/`concurrent` | **是**（`import io;`） | 非限定名**或**限定名：`printLine(...)` / `io.printLine(...)` |
 
 - 非限定名解析覆盖本文件、同目录文件，以及本文件按精确路径导入的每个模块：`import lib;`之后，非限定名`f()`与限定名`lib.f()`均可调用。通配导入不贡献任何自由函数的非限定名——仅放行限定调用；类型名不受这条限制，模块一经装载，其类型即可按非限定名访问（§3.9.3）。无属主符号（`Exception`类家族等根级内建、native宿主绑定）保持全局非限定名可见。
 - 通配符`import utils.*;`是模块路径空间中的**递归前缀匹配**：所有名字等于`utils`或以`utils.`开头的可用路径都进入导入面（`utils`、`utils.helper`、`utils.sub.x`等）。它只缩写导入清单——调用时仍写完整路径。源码单元与库包成员共同构成这份并集。
@@ -68,14 +68,14 @@ Node n2;                    // class（null）
 
 struct变量取字段默认值——未声明初始化器时所有字段 = 0，声明了则为所声明的默认值。class变量默认为null。
 
-`T name();`是**无参构造**：执行类型的无参构造函数，顶层与函数体内一致（`Foo f();`等价于`Foo f = Foo();`）。基本类型用此形态报编译错误（`"Int32" is not a class or struct type.`）。无函数体的函数声明写法保留`func`标记（`func Foo f();`）。
+构造统一用赋值初始化：`Foo f = Foo(args);`；零参数用`Foo f = Foo();`。C++式`Foo f(args);`/`Foo f();`声明形态已退场，报`direct initialization is retired; write 'T name = T(args);'.`；模块层、函数体与struct体/class体内的同形写法（`struct S { Vec p(base.x); }`、`class C { Vec p(base.x); }`）都报同一条退休诊断，而非裸语法错误。无函数体的函数声明写法保留`func`标记（`func Foo f();`）。
 
-一条声明可以用逗号列出多个声明符，且每个声明符都可以使用首声明符的任意形态——裸声明、`= 值`、`= {…}`初始化器、`(参数)`直接初始化、`()`零参构造、`[n]`定长、`[n] = [...]`定长带条目：
+一条声明可以用逗号列出多个声明符，且每个声明符都可以使用首声明符的任意形态——裸声明、`= 值`、`= {…}`初始化器、`[n]`定长、`[n] = [...]`定长带条目：
 
 ```nlang
 int a, b = 5;               // a为0，b为5
 int xs[3], ys[2];           // 两个长度不同的数组
-Vec v(2), w();              // 都执行构造（w走零参构造函数）
+Vec v = Vec(2), w = Vec();  // 都用赋值初始化构造
 List<int> l, m = {1, 2};    // m获得花括号初始化器
 int p[3], q;                // p是int数组，q是普通int
 ```

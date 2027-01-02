@@ -14,7 +14,7 @@ int main() {
     Box<int>[,] matrix = Box<int>[1, 1];
     matrix[0, 0] = Box<int>(11);
     if (matrix[0, 0].value == 11) acc = acc + 4;
-    io.print("acc=" + acc.toString());
-    if (acc == 7) io.print("ok");
+    io.printLine("acc=" + acc.toString());
+    if (acc == 7) io.printLine("ok");
     return acc;
 }

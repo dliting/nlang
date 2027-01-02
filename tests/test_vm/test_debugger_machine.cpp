@@ -7,7 +7,7 @@ using namespace nlang;
 
 // --- Machine-mode debugging: host I/O seam ---
 
-//Captures what io.print emits. IsInputAvailable() keeps the interface
+//Captures what io.printLine emits. IsInputAvailable() keeps the interface
 //default (false): output-capable only.
 class CapturingHostIo : public IHostIo
 {
@@ -18,11 +18,11 @@ public:
 
 void test_hostio_output_capture()
 {
-    //Output bytes arrive verbatim, including the '\n' io.print appends.
+    //Output bytes arrive verbatim, including the '\n' io.printLine appends.
     TEST(hostio_output_capture);
     BuildOutcome b = buildSource("hostio_print",
         "import io;\n"
-        "int main() { io.print(\"hi\"); return 0; }\n");
+        "int main() { io.printLine(\"hi\"); return 0; }\n");
     CHECK(b.ok, "build should succeed: " + b.diagnostics);
     //io joins at load time: the entry-unit artifact carries only the
     //import slot, so the closure (io.npkg via STDLIB_DIR) must be
@@ -165,7 +165,7 @@ void test_machine_session_roundtrip()
 
 //Machine-face coverage the session roundtrip does not reach: bfunc's
 //receipt (the mirror of the controller's binding scan in DoBreakFunction)
-//and output events (the IHostIo wiring). io.print fires TWO OnOutput
+//and output events (the IHostIo wiring). io.printLine fires TWO OnOutput
 //calls — text, then the newline — so the wire shows two output lines.
 void test_machine_bfunc_and_output()
 {
@@ -178,7 +178,7 @@ void test_machine_bfunc_and_output()
         "}\n"                          //5
         "\n"                           //6
         "int main() {\n"               //7
-        "    io.print(\"a\\tb\");\n"   //8
+        "    io.printLine(\"a\\tb\");\n"   //8
         "    return helper() + 4;\n"   //9
         "}\n");                        //10
     CHECK(b.ok, "build should succeed: " + b.diagnostics);
@@ -297,7 +297,7 @@ void test_machine_stdin_roundtrip()
         "    io.write(\"b\");\n"                //6
         "    string y = io.readLine();\n"       //7
         "    string z = io.readLine();\n"       //8
-        "    io.print(\"[\" + x + \"|\" + y + \"|\" + z + \"]\");\n" //9
+        "    io.printLine(\"[\" + x + \"|\" + y + \"|\" + z + \"]\");\n" //9
         "    return 0;\n"                       //10
         "}\n");                                 //11
     CHECK(b.ok, "build should succeed: " + b.diagnostics);
@@ -356,7 +356,7 @@ void test_machine_stdin_dispatch_while_parked()
         "\n"                                    //2
         "int main() {\n"                        //3
         "    string s = io.readLine();\n"       //4
-        "    io.print(\"got \" + s);\n"         //5
+        "    io.printLine(\"got \" + s);\n"         //5
         "    return 0;\n"                       //6
         "}\n");
     CHECK(b.ok, "build should succeed: " + b.diagnostics);

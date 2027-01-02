@@ -138,7 +138,7 @@ void VmBackend::MaxArgsForStmt(SnStatement& stmt, uint16_t& maxArgs) {
     if (f.Init()) MaxArgsWalkStmt(*f.Init(), maxArgs);
     //Round-10: decomposed init assigns (local-decl split) may
     //contain calls — mirror the codegen's InitExtras loop.
-    for (auto* pExtra : f.InitExtras()) MaxArgsWalkStmt(*pExtra, maxArgs);
+    for (auto& pExtra : f.InitExtras()) MaxArgsWalkStmt(*pExtra, maxArgs);
     if (f.Cond()) MaxArgsWalkExpr(*f.Cond(), maxArgs);
     if (f.Fini()) MaxArgsWalkStmt(*f.Fini(), maxArgs);
     if (f.Body()) MaxArgsWalkStmt(*f.Body(), maxArgs);
@@ -231,9 +231,20 @@ void VmBackend::MaxArgsSuperCallStmt(SnStatement& stmt, uint16_t& maxArgs) {
 
 //MaxArgs walker, NK_CompoundAssignStmt arm.
 void VmBackend::MaxArgsCompoundAssignStmt(SnStatement& stmt, uint16_t& maxArgs) {
+    auto& ca = static_cast<SnCompoundAssignStmt&>(stmt);
+    //v0.14.17: a tensor compound body is two 2-arg native calls over a
+    //3-slot claim ([view, value, summed]) — account the claim, then
+    //walk the detached read view and the value. Left() is null on a
+    //consumed tensor compound (the l-value detached into the field).
+    if (ca.TensorRead()) {
+        if (maxArgs < 3)
+            maxArgs = 3;
+        MaxArgsWalkExpr(*ca.TensorRead(), maxArgs);
+        if (ca.Right()) MaxArgsWalkExpr(*ca.Right(), maxArgs);
+        return;
+    }
     //Walk Left() receiver too — `mk().x += 1` hides a call
     //needing callParamBase slots (C1-family asymmetry).
-    auto& ca = static_cast<SnCompoundAssignStmt&>(stmt);
     //0.8.4: a bare subscript LHS on a container base (li[i] += v)
     //lowers to get() + set(); the set() bulk-copies 3 slots
     //([this, index, value]) into callParamBase — reserve them.
@@ -251,6 +262,15 @@ void VmBackend::MaxArgsCompoundAssignStmt(SnStatement& stmt, uint16_t& maxArgs) 
 //MaxArgs walker, NK_SubscriptAssignStmt arm.
 void VmBackend::MaxArgsSubscriptAssignStmt(SnStatement& stmt, uint16_t& maxArgs) {
     auto& sa = static_cast<SnSubscriptAssignStmt&>(stmt);
+    //v0.14.2: a bound tensor body IS a 3-arg tensor call — account its
+    //claim like an invoke, then recurse into the params for nested
+    //calls (the binary-lowering walker symmetry).
+    if (sa.TensorBody()) {
+        if (maxArgs < 3) maxArgs = 3;
+        for (auto &param : sa.TensorBody()->Params())
+            MaxArgsWalkExpr(param, maxArgs);
+        return;
+    }
     //List/Dict subscript store lowers to a set() call that
     //bulk-copies 3 slots into callParamBase — reserve them.
     //Array stores read their claim slots directly (StoreElement
@@ -281,7 +301,16 @@ static uint16_t StringMethodTrailingReserve(const SnInvokeExpr& invoke,
     return static_cast<uint16_t>(staged - formalCount);
 }
 
-//MaxArgs walker, NK_InvokeExpr arm.
+//MaxArgs walker, NK_InvokeExpr arm. The trailing-slot reserve below is
+//unconditional by name, like the ExprPeakDepth twin: the emitter keys
+//the staged trailing slot on the NAME, so a bound callee must not skip
+//the reserve. v0.16.34 sec4 binds the string face onto the invoke (the
+//same link every resolved method call carries); under the old !callee
+//gate that binding dropped the 1-arg substring's defaulted end slot
+//from the walker-shaped frame, and the default fill clobbered the
+//enclosing statement's claim area. A same-name user method only
+//over-reserves one frame slot — the safe direction both sibling
+//walkers already take.
 void VmBackend::MaxArgsInvokeExpr(SnExpression& expr, uint16_t& maxArgs,
     bool isMethodContext) {
     auto& invoke = static_cast<SnInvokeExpr&>(expr);
@@ -309,10 +338,9 @@ void VmBackend::MaxArgsInvokeExpr(SnExpression& expr, uint16_t& maxArgs,
     //ExprPeakDepth (over-reservation, safe direction).
     if (!callee && IsDelegateInvoke(invoke))
         claimSize = static_cast<uint16_t>(claimSize + 1);
-    //Phase 11 Step 3 symmetry: see StringMethodTrailingReserve above.
-    if (!callee)
-        claimSize = static_cast<uint16_t>(
-            claimSize + StringMethodTrailingReserve(invoke, formalCount));
+    //Phase 11 Step 3 symmetry, unconditional by name — see above.
+    claimSize = static_cast<uint16_t>(
+        claimSize + StringMethodTrailingReserve(invoke, formalCount));
     if (claimSize > maxArgs) maxArgs = claimSize;
     //A default expression evaluates at this call site; any nested
     //call inside it bulk-copies its own argument slots into the
@@ -355,6 +383,18 @@ void VmBackend::MaxArgsCtorInvoke(SnInvokeExpr& invoke, uint16_t& maxArgs) {
 //MaxArgs walker, NK_SubscriptExpr arm.
 void VmBackend::MaxArgsSubscriptExpr(SnExpression& expr, uint16_t& maxArgs) {
     auto& sub = static_cast<SnSubscriptExpr&>(expr);
+    //v0.14.21: the lowered fancy read IS the fixed 2-formal gather1d
+    //call (stdlib/tensor.n) — account its claim like an invoke, then
+    //recurse into the plan's params for nested calls. The params are
+    //walked, not the child slots: the bound node is childless by
+    //design (the binary-lowering walker symmetry).
+    if (sub.ContainFlags(NF_TensorOp)) {
+        if (maxArgs < 2)
+            maxArgs = 2;
+        for (auto &param : sub.TensorCallPlan()->Params())
+            MaxArgsWalkExpr(param, maxArgs);
+        return;
+    }
     //List/Dict subscript lowers to a synthetic get() call that
     //bulk-copies 2 slots (this + index) into callParamBase —
     //mirror the codegen so maxArgs never under-reserves the

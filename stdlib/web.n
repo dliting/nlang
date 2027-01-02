@@ -29,7 +29,7 @@ class Middleware {
 class FuncMiddleware : Middleware {
     public FuncMiddleware(func<void, RequestContext> fn) { m_fn = fn; }
 
-    public void process(RequestContext ctx) {
+    public override void process(RequestContext ctx) {
         m_fn(ctx);
     }
 
@@ -46,7 +46,7 @@ class DispatchLink : Middleware {
     public func<bool, RequestContext> answer;
     public bool answered;
 
-    public void process(RequestContext ctx) {
+    public override void process(RequestContext ctx) {
         answered = answer(ctx);
     }
 }

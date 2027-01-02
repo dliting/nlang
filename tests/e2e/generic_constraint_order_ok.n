@@ -41,6 +41,6 @@ int main() {
     if (s4.ge()) { return 12; }               // "a" >= "b" is false
     Ord<double> d1 = Ord<double>(1.5, 2.5);
     if (!d1.lt()) { return 13; }              // 1.5 < 2.5
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

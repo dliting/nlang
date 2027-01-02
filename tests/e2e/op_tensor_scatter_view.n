@@ -1,0 +1,49 @@
+// The scatter family through view operands (offset and stride): every
+// arm addresses the view's own cells — the value-semantics copy reads
+// the view's affine cells, the in-place arms write through the view's
+// offset/strides. Exit 0 when every check holds.
+import tensor;
+import tensor.index;
+
+int main() {
+    //Stride view: cells 3,5,7 of the owner.
+    int[] a = tensor.arange(0, 10, 1);
+    int[] v = a[3:9:2];
+    if (v[0] != 3 || v[1] != 5 || v[2] != 7) return 9;
+    int[] idx = int[2];
+    idx[0] = 0;
+    idx[1] = 2;
+    int[] vals = int[2];
+    vals[0] = 90;
+    vals[1] = 99;
+    int[] r = tensor.index.scatter(v, 0, idx, vals);
+    if (r[0] != 90 || r[1] != 5 || r[2] != 99) return 1;
+
+    //Offset view: cells 2,3,4,5.
+    int[] a2 = tensor.arange(0, 8, 1);
+    int[] v2 = a2[2:6];
+    int[] idx2 = int[2];
+    idx2[0] = 0;
+    idx2[1] = 3;
+    int[] r2 = tensor.index.scatter(v2, 0, idx2, vals);
+    if (r2[0] != 90 || r2[1] != 3 || r2[2] != 4 || r2[3] != 99) return 2;
+
+    //scatterAdd over the offset view copies the view's cells, too.
+    int[] idx1 = int[1];
+    idx1[0] = 1;
+    int[] vals1 = int[1];
+    vals1[0] = 10;
+    int[] r3 = tensor.index.scatterAdd(v2, 0, idx1, vals1);
+    if (r3[0] != 2 || r3[1] != 13 || r3[2] != 4 || r3[3] != 5) return 3;
+
+    //In-place arms write through the view's offset.
+    int[] vals77 = int[1];
+    vals77[0] = 55;
+    tensor.index.scatterInto(v2, idx1, vals77);
+    if (a2[1] != 1 || a2[3] != 55 || v2[1] != 55) return 4;
+    int[] vals5 = int[1];
+    vals5[0] = 5;
+    tensor.index.scatterAddInto(v2, idx1, vals5);
+    if (a2[3] != 60) return 5;
+    return 0;
+}

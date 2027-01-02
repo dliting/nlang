@@ -12,8 +12,8 @@ int main() {
     string[] a = string[1];
     a[0] = "x";
     l.add(a);
-    io.print(l.get(0).toString());   // container-element receiver
+    io.printLine(l.get(0).toString());   // container-element receiver
     M m = M();
-    io.print(m.mk().toString());     // method-return receiver
+    io.printLine(m.mk().toString());     // method-return receiver
     return 0;
 }

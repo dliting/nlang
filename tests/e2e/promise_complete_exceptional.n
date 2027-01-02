@@ -21,9 +21,9 @@ int main() {
     Thread t = thread.spawn(src.fire);
     try {
         string v = f.get();
-        io.print("no-throw");        // must not happen
+        io.printLine("no-throw");        // must not happen
     } catch (Exception e) {
-        io.print(e.message);         // expect: promise exploded
+        io.printLine(e.message);         // expect: promise exploded
     }
     thread.join(t);
     //Unobserved: nobody ever awaits this one — the run-end report names

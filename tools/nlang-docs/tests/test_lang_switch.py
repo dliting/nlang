@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from _site_env import needs_site_env
+
 REPO = Path(__file__).resolve().parents[3]
 OVERRIDE = REPO / "tools" / "nlang-docs" / "theme_override"
 SRC = REPO / "tools" / "nlang-docs" / "src"
@@ -70,6 +72,7 @@ def _build_tree_pair(tmp_path: Path) -> dict:
     return sites
 
 
+@needs_site_env
 @pytest.mark.parametrize("tree,other,label", TREE_PAIRS)
 def test_switch_link_on_every_page(tmp_path, tree, other, label):
     site = _build_tree_pair(tmp_path)[tree]

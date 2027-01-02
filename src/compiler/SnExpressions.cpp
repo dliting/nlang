@@ -40,21 +40,6 @@ SnField * SnExpression::FindField(const std::string& sName) const
 	return nullptr;
 }
 
-SnField * SnExpression::OwnerType() const
-{
-	auto pParent = Parent();
-	while (pParent)
-	{
-		if (pParent->IsTypeField())
-			return static_cast<SnField *>(pParent);
-		if (pParent->Kind() == NK_Using)
-			return TheAST().Root();
-		pParent = pParent->Parent();
-	}
-	NLANG_ASSERT(false && "An expression has not outer type");
-	return nullptr;
-}
-
 SnCompoundPlainExpr::SnCompoundPlainExpr(NodeKind k) :
 	Super_(k), m_upChildren(new ImmutableNodeList())
 {
@@ -160,7 +145,7 @@ SnLiteralExpr::~SnLiteralExpr()
 
 void SnLiteralExpr::EvalByRTTI(RnDataType &rtti)
 {
-	auto pTypeNode = TheAST().FindNode(rtti);
+	auto pTypeNode = SyntaxTree::Current().FindNode(rtti);
 	NLANG_ASSERT(pTypeNode && pTypeNode->IsTypeField());
 	EvalDataType(static_cast<SnField*>(pTypeNode));
 	AddFlags(NF_Resolved);
@@ -177,7 +162,7 @@ SnIdentifierExpr::SnIdentifierExpr(NodeKind builtinKind,
 {
 	NLANG_ASSERT(IsBuiltinType(builtinKind));
 	m_pField = SnBuiltinDataType::InstanceOf(builtinKind);
-	EvalDataType(SnType::Instance());
+	EvalDataType(SyntaxTree::Current().FindNodeT<SnType>(*RnType::Instance()));
 	AddFlags(NF_Resolved);
 }
 

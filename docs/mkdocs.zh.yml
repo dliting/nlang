@@ -24,6 +24,7 @@ nav:
           - 函数与模块: getting-started/function-features.md
       - 三种运行方式: getting-started/running.md
       - 在nide中调试: getting-started/debugging.md
+      - 验证指南: getting-started/verification-guide.md
       - 常见问题: getting-started/faq.md
       - 扩展NLang: getting-started/extending-nlang.md
       - 将NLang嵌入到其他程序中: getting-started/embedding-nlang.md

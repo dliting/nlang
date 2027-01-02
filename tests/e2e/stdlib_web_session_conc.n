@@ -40,7 +40,7 @@ class ConcCounters {
 // The one shared instance on the chain: stateless, and the count it keeps is a cross
 // request total rather than a per-request one (D-25).
 class Timing : web.Middleware {
-    public void process(RequestContext ctx) {
+    public override void process(RequestContext ctx) {
         ConcCounters.hits.incrementAndGet();
         ctx.next();
     }
@@ -183,12 +183,12 @@ int main() {
     HttpResponse prime = http.client.get(base + "/stamp/0");
     int bad = 0;
     if (prime.statusCode != 200) {
-        io.print("the priming request answered " + prime.statusCode.toString());
+        io.printLine("the priming request answered " + prime.statusCode.toString());
         bad = bad + 1;
     }
     ConcCounters.sharedId = sessionIdOf(prime);
     if (ConcCounters.sharedId.length() != SessionCookie.ID_HEX_LEN) {
-        io.print("the priming request did not hand out a session id");
+        io.printLine("the priming request did not hand out a session id");
         bad = bad + 1;
     }
 
@@ -201,14 +201,14 @@ int main() {
     second.wait();
 
     if (ConcCounters.fail.load() != 0) {
-        io.print("the workers counted " + ConcCounters.fail.load().toString() + " failures");
+        io.printLine("the workers counted " + ConcCounters.fail.load().toString() + " failures");
         bad = bad + 1;
     }
     // 160 + 160 requests, plus the priming request that set the shared id up: every
     // request that reached the chain counted exactly once through one instance.
     const int wantHits = 160 + 160 + 1;
     if (ConcCounters.hits.load() != wantHits) {
-        io.print("the shared middleware counted " + ConcCounters.hits.load().toString()
+        io.printLine("the shared middleware counted " + ConcCounters.hits.load().toString()
             + " hits, want " + (wantHits).toString());
         bad = bad + 1;
     }
@@ -217,21 +217,21 @@ int main() {
     // were written, never a value nobody wrote and never the default.
     web.session.Session rec = store.load(ConcCounters.sharedId);
     if (rec == null) {
-        io.print("the shared session has no record left");
+        io.printLine("the shared session has no record left");
         bad = bad + 1;
     } else {
         int v = rec.getInt("k", -1);
         if (v < 0 || v / 1000 > workers - 1 || v % 1000 > 19) {
-            io.print("the shared session holds " + v.toString() + ", which nobody wrote");
+            io.printLine("the shared session holds " + v.toString() + ", which nobody wrote");
             bad = bad + 1;
         }
     }
 
     if (app.drain(5000) != 0) {
-        io.print("the server drained with a residual connection");
+        io.printLine("the server drained with a residual connection");
         bad = bad + 1;
     }
     app.close();
-    if (bad == 0) { io.print("ok"); }
+    if (bad == 0) { io.printLine("ok"); }
     return bad;
 }

@@ -1,4 +1,4 @@
-// Phase 9b-pre: List<struct> toString — struct elements render as <struct>.
+// v0.14.31: List<struct> toString — a struct element renders as its value.
 struct Point {
     int x;
     int y;
@@ -11,6 +11,6 @@ int main() {
     lst.add(p);
     lst.add(p);
     string s = lst.toString();
-    if (s == "[<struct>, <struct>]") return 7;
+    if (s == "[Point{x=1, y=2}, Point{x=1, y=2}]") return 7;
     return 1;
 }

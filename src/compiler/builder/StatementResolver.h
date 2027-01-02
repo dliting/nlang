@@ -364,9 +364,53 @@ private:
 	//arm when the RHS is a bare invoke (ResolveDeclaredGenericCtorTarget).
 	void PropagateAssignTargetHint(SnAssignStmt &sn);
 	bool TryBindSubscriptStoreFuncRef(SnSubscriptAssignStmt &sn);
+	//v0.14.2/0.14.8: the tensor assignment lowerings — the fancy-index
+	//form lowers to tensor.index.scatterInto, the slice-carrying form to
+	//tensor.index.assignInto over the slice view. True = consumed (the tensor
+	//body bound; the plain store paths skip). Defined in
+	//StatementResolverTensorAssign.cpp.
+	bool TryTensorScatterInto(SnSubscriptAssignStmt &sn);
+	bool TryTensorSliceAssign(SnSubscriptAssignStmt &sn);
+	//v0.14.17: the mixed form — a slice item alongside an array-valued
+	//(fancy) item — cannot lower to a view write (the array handle
+	//would fold into a scalar axis offset, a silent miswrite). Named
+	//rejection before any lowering; true = the statement is consumed.
+	bool RejectMixedFancySlice(SnSubscriptAssignStmt &sn);
+	//v0.14.21: the store-side admission ladder — an array-valued
+	//subscript item the scatter lowering did not take (multi-item mix,
+	//non-int32 cells, non-numeric base, or no tensor import) is named
+	//and rejected instead of reaching the plain store, which reads the
+	//item array's handle as the integer position (a silent mis-store).
+	//True = the statement is consumed. The diagnostic ladder body
+	//(entry gate already found the array-valued item) is split out at
+	//the source-size guard.
+	bool RejectUnsupportedFancyStore(SnSubscriptAssignStmt &sn);
+	bool LogUnsupportedFancyStore(SnSubscriptAssignStmt &sn,
+		SnExpression &item);
+	//The store-sugar channel as one short-circuit chain (slice assign
+	//→ scatter → unsupported-fancy reject), the first consumer to take
+	//the statement wins; Access keeps its dispatch shape.
+	bool TryTensorStoreSugar(SnSubscriptAssignStmt &sn);
+	//v0.14.17: the tensor compound form — a slice-carrying l-value
+	//over a numeric tensor array — lowers to the read/op/assignInto
+	//invoke sequence (one evaluation per base and item). True = the
+	//statement is consumed.
+	bool TryTensorCompound(SnCompoundAssignStmt &sn);
+	//v0.14.17: the tensor-compound route — a candidate skips the old
+	//slice rejection (the lowering runs once the value resolves); a
+	//non-candidate keeps the plain gate. True = the statement is
+	//consumed.
+	bool RouteTensorCompoundCandidate(SnCompoundAssignStmt &sn);
+	bool ResolveSliceAssignView(SnSubscriptAssignStmt &sn,
+		SnExpression *&pView);
+	bool LowerTensorSliceAssign(SnSubscriptAssignStmt &sn);
+	bool ResolveSubscriptAssignOperands(SnSubscriptAssignStmt &sn);
 	bool RejectStringBase(SnExpression &base, const ISourceLocation *pLoc);
 	void ApplyArrayElementStoreCast(SnSubscriptAssignStmt &sn);
 	void ApplyContainerStoreCasts(SnSubscriptAssignStmt &sn);
+	//A plain subscript store requires an array/List/Dict base; true =
+	//rejected (diagnostic logged, statement resolved).
+	bool RejectNonSubscriptStoreBase(SnSubscriptAssignStmt &sn);
 	//Void-store diagnostic of Access(SnSubscriptAssignStmt&). Logs only —
 	//the statement still finishes.
 	void LogVoidSubscriptStoreValue(SnSubscriptAssignStmt &sn);

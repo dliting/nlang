@@ -11,6 +11,6 @@ import io;
 
 int main() {
     List<Type> l = List<Type>();
-    io.print(l.length());
+    io.printLine(l.length());
     return 0;
 }

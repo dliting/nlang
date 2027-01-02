@@ -47,8 +47,21 @@ endfunction()
 # file instead (the nide_deploy_check native-DLL loss made this
 # explicit: only the first of four paths reached the probe).
 string(MD5 NLANG_TEST_SCRATCH_TOKEN "${CMAKE_BINARY_DIR}")
+#Windows exports TEMP everywhere; Linux faces may only have TMP or TMPDIR,
+#or nothing at all (a bare WSL shell), where the neutral base falls back
+#to /tmp so configuring never depends on the invoking shell's conveniences.
+set(NLANG_TEST_SCRATCH_BASE "$ENV{TEMP}")
+if(NLANG_TEST_SCRATCH_BASE STREQUAL "")
+    set(NLANG_TEST_SCRATCH_BASE "$ENV{TMP}")
+endif()
+if(NLANG_TEST_SCRATCH_BASE STREQUAL "")
+    set(NLANG_TEST_SCRATCH_BASE "$ENV{TMPDIR}")
+endif()
+if(NLANG_TEST_SCRATCH_BASE STREQUAL "")
+    set(NLANG_TEST_SCRATCH_BASE "/tmp")
+endif()
 set(NLANG_TEST_SCRATCH_ROOT
-    "$ENV{TEMP}/nlang_test_scratch_${NLANG_TEST_SCRATCH_TOKEN}")
+    "${NLANG_TEST_SCRATCH_BASE}/nlang_test_scratch_${NLANG_TEST_SCRATCH_TOKEN}")
 file(MAKE_DIRECTORY "${NLANG_TEST_SCRATCH_ROOT}")
 
 # Merge-style ENVIRONMENT setter: every NEW test-environment write goes
@@ -262,6 +275,30 @@ target_link_libraries(test_nculoader
 )
 add_test(NAME nculoader_tests COMMAND test_nculoader)
 
+# Contract summary capture unit tests (v2.37 / 0.16.31 design §3): the
+# backend capture's clause lowering and effect-face harvest, driven
+# in-process through ModuleBuilder BuildUnitImages (the wire round-trip
+# lives in test_nculoader, the stub attachment in the T4 tests).
+add_executable(test_contract_summary
+    test_compiler/test_contract_summary.cpp
+)
+target_include_directories(test_contract_summary
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/compiler
+)
+target_link_libraries(test_contract_summary
+    PRIVATE
+        nlang_compiler
+        nlang_runtime
+        nlang_core
+)
+nlang_stdlib_test(test_contract_summary)
+target_compile_definitions(test_contract_summary
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+add_test(NAME contract_summary_tests COMMAND test_contract_summary)
+
 # NativeHost ABI unit tests: mock host verifies the C ABI function table and
 # the header-only C++ wrappers. No VM/shared library needed.
 add_executable(test_native_abi
@@ -350,6 +387,34 @@ target_compile_definitions(test_native_host
         STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
 )
 add_test(NAME native_host_tests COMMAND test_native_host)
+
+# fs native failure-path tests: the real FsMove registered in-process,
+# driving the move fallback's honesty contract (R-2) with per-platform
+# remove blockers (open handle without FILE_SHARE_DELETE on Windows,
+# read-only source directory on POSIX). Distinct from the
+# tests/test_native_fs/ directory's FileTimeEpoch binary below.
+add_executable(test_fs_native_move
+    test_vm/test_fs_native_move.cpp
+    ${PROJECT_SOURCE_DIR}/src/native/fs/fs_native.cpp
+    ${PROJECT_SOURCE_DIR}/src/native/fs/fs_native_bytes.cpp
+)
+target_include_directories(test_fs_native_move
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+        ${PROJECT_SOURCE_DIR}/src/native/fs
+)
+target_link_libraries(test_fs_native_move
+    PRIVATE
+        nlang_vm nlang_core nlang_compiler nlang_runtime nlang_langservice
+)
+nlang_stdlib_test(test_fs_native_move)
+target_compile_definitions(test_fs_native_move
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+add_test(NAME native_fs_move_tests COMMAND test_fs_native_move)
 
 # Input-side unit tests: InputLineSource (injected FILE*) and TokenView
 # (scripted line source) — slicing logic and EOF semantics, no executor.
@@ -3911,6 +3976,19 @@ else()
     message(STATUS "stdlib_split_census_selftest skipped: Python3 not found")
 endif()
 
+# Acceptance-example harvest selftest (tools/acceptance_harvest_test.py):
+# the v0.16.33 sec4 provenance contract -- every emitted row names a real
+# line, template target lines yield no hint, duplicates collapse to the
+# first provenance, and deliberate bad-byte fixtures do not stop the scan.
+if(Python3_FOUND)
+    add_test(NAME acceptance_harvest_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/acceptance_harvest_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+else()
+    message(STATUS "acceptance_harvest_selftest skipped: Python3 not found")
+endif()
+
 # Whole-tree stdlib layout verdict (tools/stdlib_module_layout.py --tree):
 # the three tree invariants -- import-acyclicity between module files, the
 # EFFECTIVE per-file size cap, and no same-package top-level namesake --
@@ -4225,11 +4303,15 @@ add_executable(test_native_tensor
     test_native_tensor/TestMatMul.cpp
     test_native_tensor/TestElementwise.cpp
     test_native_tensor/TestReduce.cpp
+    test_native_tensor/TestReduceStrided.cpp
+    test_native_tensor/TestExtremeFolds.cpp
+    test_native_tensor/TestStreamHandle.cpp
 )
 target_link_libraries(test_native_tensor PRIVATE nlang_tensor_kernels)
 target_include_directories(test_native_tensor PRIVATE
     ${PROJECT_SOURCE_DIR}/include
-    ${PROJECT_SOURCE_DIR}/src/native/tensor)
+    ${PROJECT_SOURCE_DIR}/src/native/tensor
+    ${PROJECT_SOURCE_DIR}/src/native/tensor_cuda)
 add_test(NAME native_tensor_scalar COMMAND test_native_tensor)
 nlang_test_env(native_tensor_scalar NLANG_TENSOR_TIER=scalar)
 add_test(NAME native_tensor_sse2 COMMAND test_native_tensor)
@@ -4387,6 +4469,11 @@ if(Python3_FOUND)
         set_tests_properties(${name} PROPERTIES
             SKIP_RETURN_CODE 77
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+        #An instrumented tree stamps its nature so wall-clock benchmarks
+        #can skip there (run_check.py TIMING_SENSITIVE).
+        if(CMAKE_CXX_FLAGS MATCHES "fsanitize=address")
+            nlang_test_env(${name} NLANG_ASAN_TREE=1)
+        endif()
     endfunction()
 
     nlang_verification_check(verification_check_tests check.py)
@@ -4397,6 +4484,14 @@ if(Python3_FOUND)
     nlang_verification_check(verification_boundaries_tests check_boundaries.py
         NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
     nlang_verification_check(verification_classes_tests check_classes.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_contract_summary_tests check_contract_summary.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_stdlib_contracts_tests check_stdlib_contracts.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_contract_extras_tests check_contract_extras.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_strings_containers_tests check_strings_containers.py
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_shared_arrays_tests check_shared_arrays.py
         NCC $<TARGET_FILE:ncc>)
@@ -4415,7 +4510,13 @@ if(Python3_FOUND)
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_pilot_tests check_pilot.py
         NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_ai_pilot_tests check_ai_pilot.py
+        NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_exits_tests check_exits.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_exceptions_tests check_exceptions.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_default_range_tests check_default_range.py
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_reports_tests check_reports.py
         NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
@@ -4428,6 +4529,18 @@ if(Python3_FOUND)
     nlang_verification_check(verification_interfaces_tests check_interfaces.py
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_project_tests check_project.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_project_files_tests check_project_files.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_review_tests check_review.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_repair_tests check_repair.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_agent_rules_tests check_agent_rules.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_refs_tests check_refs.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_stdlib_selfreview_tests check_stdlib_selfreview.py
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_counterexample_tests check_counterexample.py
         NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)

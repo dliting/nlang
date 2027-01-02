@@ -86,7 +86,7 @@ int main() {
     cli.write("morning\n");
     cli.shutdownWrite();              //半关闭：写完了
     string reply = cli.readLine(5000);
-    io.print("server says: " + reply + "\n");
+    io.printLine("server says: " + reply + "\n");
     cli.close();
     thread.join(t);
     srv.close();

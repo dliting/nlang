@@ -29,7 +29,7 @@ int main() {
         Object r = c.asT(og);
         acc = acc + 4;             // the float row would be the hole
     } catch (InvalidCastException e) { acc = acc + 8; }
-    if (acc == 1 + 8) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 8) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

@@ -1,0 +1,7 @@
+// The retired direct-initialization spelling at module scope reports the
+// retirement by name even when its argument is a dotted spelling; beside
+// the bare-function header that chain would otherwise read as a type.
+class Vec { public int x; public Vec(int v){ x = v; } }
+int base = 1;
+Vec p(base.x);
+return 0;

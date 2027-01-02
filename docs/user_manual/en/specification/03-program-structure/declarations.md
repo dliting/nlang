@@ -37,7 +37,7 @@ Visibility:
 | Cross-directory, same project, exact import | **yes** (`import utils.helper;`) | unqualified **or** qualified: `f()` / `utils.helper.f()` |
 | Cross-directory, same project, wildcard | **yes** (`import utils.*;`) | qualified only: `utils.helper.f()` |
 | External module | **yes** (`import lib;`) | unqualified **or** qualified: `f()` / `lib.f()` |
-| Standard library `io`/`math`/`fs`/`thread`/`concurrent` | **yes** (`import io;`) | unqualified **or** qualified: `print(...)` / `io.print(...)` |
+| Standard library `io`/`math`/`fs`/`thread`/`concurrent` | **yes** (`import io;`) | unqualified **or** qualified: `printLine(...)` / `io.printLine(...)` |
 
 - Unqualified-name resolution covers the own file, same-directory files, and
   every module this file imports by its exact path: after
@@ -102,22 +102,26 @@ Node n2;                    // class (null)
 Struct variables take their field defaults — zero when no initializer, the
 declared default when one is. Class variables default to null.
 
-`T name();` is a **zero-argument construction**: it runs the type's
-zero-argument constructor, at top level and inside function bodies alike
-(`Foo f();` is the same as `Foo f = Foo();`). A primitive type in this
-form is a compile error (`"Int32" is not a class or struct type.`). The
-bodyless function-declaration spelling keeps the `func` marker
+Construction uses assignment initialization: `Foo f = Foo(args);`; zero
+arguments use `Foo f = Foo();`. The
+C++-style `Foo f(args);` / `Foo f();` declaration form is retired and
+reports `direct initialization is retired; write 'T name = T(args);'.`
+The same spelling reports the retirement instead of a bare syntax error
+at module scope, in a function body, and inside a struct body
+(`struct S { Vec p(base.x); }`) or a class body
+(`class C { Vec p(base.x); }`).
+The bodyless function-declaration spelling keeps the `func` marker
 (`func Foo f();`).
 
 A declaration may list several declarators separated by commas, and
 every declarator may use any of the first declarator's forms — plain,
-`= value`, `= {…}` initializer, `(args)` direct-init, `()` zero-argument
-construction, `[n]` sized, `[n] = [...]` sized with entries:
+`= value`, `= {…}` initializer, `[n]` sized, `[n] = [...]` sized with
+entries:
 
 ```nlang
 int a, b = 5;               // a is 0, b is 5
 int xs[3], ys[2];           // two arrays of different lengths
-Vec v(2), w();              // both constructed (w via the zero-argument constructor)
+Vec v = Vec(2), w = Vec();  // both constructed by assignment
 List<int> l, m = {1, 2};    // m gets the brace initializer
 int p[3], q;                // p is an int array, q is a plain int
 ```

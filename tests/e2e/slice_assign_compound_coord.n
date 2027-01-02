@@ -1,0 +1,24 @@
+// v0.14.22: a slice store's scalar coordinate may be a compound
+// expression. The store lowering pre-resolves the statement's indices
+// and re-resolves them inside the view read it builds; an already
+// resolved coordinate node must be kept as-is instead of tripping the
+// resolver's entry assert (binary and unary coordinates crashed the
+// compiler; literals and variables did not).
+import lang;
+import tensor;
+
+int main() {
+    int[,] m = int[3, 2];
+    int[] row = int[2];
+    row[0] = 7; row[1] = 8;
+    m[1+1, 0:2] = row;      // binary coordinate, evaluates to 2
+    assert(m[2, 0] == 7 && m[2, 1] == 8);
+    row[0] = 9;
+    m[3-3, 0:2] = row;      // evaluates to 0, the other row survives
+    assert(m[0, 0] == 9 && m[0, 1] == 8);
+    int k = 2;
+    row[0] = 1; row[1] = 2;
+    m[k-1, 0:2] = row;      // arithmetic over a variable evaluates to 1
+    assert(m[1, 0] == 1 && m[1, 1] == 2);
+    return 0;
+}

@@ -28,7 +28,7 @@ string LiteralText(NodeKind type, const string& value)
 
 struct AuditSession {
     const ContractPair& pair;
-    const SolverOptions& options;
+    SolverSession& solver;
     Encoding encoding = Encode(pair.plan);
     string oldDomain = Conjunction(pair.baseline.requiresIds);
     string newDomain = Conjunction(pair.current.requiresIds);
@@ -37,14 +37,14 @@ struct AuditSession {
 
     Outcome Feasible(const string& condition) const
     {
-        return CheckFormula(pair.plan, encoding, options, condition, Status::Feasible, Status::Contradictory);
+        return CheckFormula(pair.plan, encoding, solver, condition, Status::Feasible, Status::Contradictory);
     }
 
     Outcome Violation(const string& condition, bool includeResult) const
     {
         auto values = pair.plan.inputs;
         if (includeResult) values.push_back(pair.result);
-        return CheckFormula(pair.plan, encoding, options, condition,
+        return CheckFormula(pair.plan, encoding, solver, condition,
             Status::Counterexample, Status::Proved, values);
     }
 
@@ -107,15 +107,29 @@ ContractAudit AuditContracts(const Baseline& baseline, const SnFunction& current
     ContractAudit audit;
     try {
         auto pair = ExtractContracts(baseline, current, limits);
-        AuditSession{pair, options}.Compare(audit, examples);
+        //One solver process for the whole audit (design §2): session
+        //construction failures answer at the entry like a first-check
+        //fault would, and the Compare fields stay untouched either way.
+        SolverSession solver{options};
+        AuditSession auditSession{pair, solver};
+        //The preamble (declarations, background axioms, contract clauses)
+        //rides the session once, the way Verify sends it; without it the
+        //first formula names undeclared constants and z3 answers
+        //(error ...) into the first answer slot.
+        solver.Send(auditSession.encoding.preamble);
+        auditSession.Compare(audit, examples);
         audit.result = pair.result;
         audit.symbols = std::move(pair.plan);
+    } catch (const ToolTimeout&) {
+        audit.entry = {Status::Unknown, "solver timeout"};
     } catch (const Diagnostic& error) {
         audit.symbols.diagnostics.push_back(error);
         audit.symbols.entryUnknown = true;
         audit.entry = {Status::Unsupported, error.message};
     } catch (const Unsupported& error) {
         audit.entry = {Status::Unsupported, error.what()};
+    } catch (const std::runtime_error& error) {
+        audit.entry = {Status::ToolError, error.what()};
     }
     return audit;
 }

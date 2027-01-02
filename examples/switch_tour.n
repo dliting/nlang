@@ -46,13 +46,13 @@ int pick(Color c) {
 }
 
 int main() {
-    io.print(classify(0));       // 100
-    io.print(classify(2));       // 200 — second label of the same clause
-    io.print(classify(7));       // 300 — default
-    io.print(spell("uno"));      // 1 — multi-value works for strings
-    io.print(spell("other"));    // 0
-    io.print(bucket(1.5f));      // 5
-    io.print(bucket(0.0f));      // 9 — IEEE: -0.0 label matches 0.0
-    io.print(pick(Color.Blue));  // 10 — first clause's second label
+    io.printLine(classify(0));       // 100
+    io.printLine(classify(2));       // 200 — second label of the same clause
+    io.printLine(classify(7));       // 300 — default
+    io.printLine(spell("uno"));      // 1 — multi-value works for strings
+    io.printLine(spell("other"));    // 0
+    io.printLine(bucket(1.5f));      // 5
+    io.printLine(bucket(0.0f));      // 9 — IEEE: -0.0 label matches 0.0
+    io.printLine(pick(Color.Blue));  // 10 — first clause's second label
     return 0;
 }

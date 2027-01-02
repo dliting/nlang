@@ -1,0 +1,6 @@
+// The continuation direct-init form is retired.
+class P { public int x; public P(int v){ x=v; } }
+int main() {
+    P a(1), b(2);
+    return a.x + b.x;
+}

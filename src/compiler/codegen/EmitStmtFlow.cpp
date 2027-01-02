@@ -288,7 +288,7 @@ void VmBackend::EmitForInitPart(SnForStmt& forStmt,
     EmitLoopDisplayActivation(*forStmt.BodyParagraph(), false, emitter);
     if (forStmt.Init())
         EmitStatement(*forStmt.Init(), emitter);
-    for (auto* pExtra : forStmt.InitExtras())
+    for (auto& pExtra : forStmt.InitExtras())
         EmitStatement(*pExtra, emitter);
 }
 

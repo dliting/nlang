@@ -9,7 +9,7 @@ int main()
 {
     if (utils.f() != 6) { return 9; }
     if (utils.helper.help() != 3) { return 9; }
-    io.print(utils.f());           // 6 (D11: exact module in the union)
-    io.print(utils.helper.help()); // 3 (D11: recursive prefix)
+    io.printLine(utils.f());           // 6 (D11: exact module in the union)
+    io.printLine(utils.helper.help()); // 3 (D11: recursive prefix)
     return 0;
 }

@@ -109,7 +109,7 @@ ModuleBuilder::CollectImportGraphEdges()
 		allPaths.push_back(reg.ModulePathOf(i));
 	std::map<std::string, std::vector<std::string>> edges;
 	uint32_t moduleIdx = 0;
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		std::vector<std::string> unitEdges;
 		const std::string ownPath = reg.ModulePathOf(moduleIdx++);
@@ -131,7 +131,7 @@ bool ModuleBuilder::RejectImportCycles()
 	for (uint32_t i = 0; i < reg.ModuleCount(); ++i)
 		allPaths.push_back(reg.ModulePathOf(i));
 	uint32_t rootIdx = 0;
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		//Roots walk in registration order (deterministic first
 		//report); each root's own import list is the authoritative

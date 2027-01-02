@@ -62,6 +62,9 @@ NCU_MINOR = int(_minor_m.group(1))
 BIN_FILES = [
     'nide.exe', 'ncc.exe', 'nvm.exe', 'ndisasm.exe', 'ndb.exe',
     'nlang.exe', 'embed_host.exe',
+    # The tensor native module and its CUDA device plugin ship together:
+    # one release then adapts at runtime (auto -> cuda or cpu).
+    'nlang_tensor.dll', 'nlang_tensor_cuda.dll',
     'Qt5Core.dll', 'Qt5Gui.dll', 'Qt5Widgets.dll',
     # QtWebEngine runtime for the embedded help browser (the closure
     # defined beside find_package(Qt5) in the root CMakeLists).

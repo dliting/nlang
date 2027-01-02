@@ -1,0 +1,15 @@
+// An enum member value must fold to an int constant at compile time;
+// a call is not a constant expression and fails the whole declaration
+// by name (no silent zero).
+int f() {
+    return 1;
+}
+enum Z {
+    P = 3,
+    Q,
+    R = f(),
+    S
+}
+int main() {
+    return 0;
+}

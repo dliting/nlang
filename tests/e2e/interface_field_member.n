@@ -3,7 +3,7 @@ interface IWorker {
 }
 
 class FastWorker implements IWorker {
-    public int run() {
+    public override int run() {
         return 50;
     }
 }

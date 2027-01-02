@@ -51,7 +51,7 @@ uint16_t VmBackend::EmitLocalDeclaratorStorage(SnLocalDeclStmt& decl,
     const SnLocalDeclStmt::LocalDecl& local, SnField* evalType,
     BytecodeEmitter& emitter)
 {
-    auto* pDeclNode = local.pNode;
+    auto* pDeclNode = local.pNode.get();
     //0.13.10 Task 6: a captured local owns no frame slot — the display
     //field IS the storage (EmitCaptureStorage.cpp).
     if (EmitCapturedDeclaratorStorage(pDeclNode, evalType, emitter))

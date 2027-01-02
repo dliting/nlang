@@ -36,11 +36,12 @@ __all__ = ["NLangLexer"]
 #aliases (int8..int64, uint8..uint64, fp32/fp64) to the type words;
 #0.13.19 added the type-parameter constraint family words
 #"number"/"ordered" to the keywords; 0.13.23 added the exception-surface
-#words "defer"/"when" to the keywords.)
+#words "defer"/"when" to the keywords; 0.14.31/0.14.32 added "is" and
+#"override".)
 NLANG_KEYWORDS = frozenset(
     "as assert break case catch class const continue default defer do else "
-    "enum finally for foreach func if implements import in "
-    "interface native number ordered out private protected public "
+    "enum finally for foreach func if implements import in interface is "
+    "native number ordered out override private protected public "
     "return static struct super switch this throw try typeName using "
     "virtual when while".split())
 NLANG_TYPES = frozenset(

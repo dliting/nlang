@@ -261,7 +261,7 @@ public:
 	//Get the current LLVM module been compiled.
 	llvm::Module *CurrMetaModule() const
 	{
-		return m_pCurrMetaModule;
+		return m_upCurrMetaModule.get();
 	}
 
 	//Get the LLVM context.
@@ -335,7 +335,7 @@ private:
 	//global ModuleManager owned it.
 	std::unique_ptr<Module> m_upModule;
 #ifdef NLANG_ENABLE_LLVM
-	llvm::Module *m_pCurrMetaModule;
+	std::unique_ptr<llvm::Module> m_upCurrMetaModule;
 #endif
 	std::unique_ptr<VmBackend> m_upBackend;
 	std::unique_ptr<ModuleRegistry> m_upRegistry;

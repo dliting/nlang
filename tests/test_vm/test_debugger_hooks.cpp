@@ -508,7 +508,7 @@ void test_hooks_pc_after_nested_window()
         "}\n"                                  //4
         "class W {\n"                          //5
         "    public int tag;\n"                //6
-        "    public string toString() { return pad(tag); }\n" //7
+        "    public override string toString() { return pad(tag); }\n" //7
         "}\n"                                  //8
         "int main() {\n"                       //9
         "    List<W> xs = {};\n"               //10

@@ -1,0 +1,10 @@
+// The retired direct-initialization spelling inside a struct body is
+// named, not a bare syntax error.
+struct Vec { int v; }
+struct Base { int x; }
+struct Holder {
+    Vec p(Base.x);
+}
+int main() {
+    return 0;
+}

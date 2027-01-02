@@ -12,6 +12,6 @@ int main()
     if (s != 7) { return 9; }
     if (g != 20) { return 9; }
     if (pt != 304) { return 9; }
-    io.print(s);
+    io.printLine(s);
     return 0;
 }

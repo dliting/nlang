@@ -7,7 +7,7 @@ interface Pipe<T, U>
 }
 class StrLen implements Pipe<string, int>
 {
-    public int forward(string item) { return item.length(); }
+    public override int forward(string item) { return item.length(); }
 }
 int main()
 {

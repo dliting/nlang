@@ -9,11 +9,12 @@ Console-style suite (same shape as test_array_token).
 #include <nlang/compiler/BuildEnvironment.h>
 #include <nlang/compiler/Logger.h>
 #include <nlang/langservice/SymbolIndex.h>
-#include "test_support/test_scratch.h"
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
+
+#include "test_support/test_scratch.h"
 
 using namespace nlang;
 
@@ -34,7 +35,7 @@ static int g_failures = 0;
 //top-level type headers the scanner records since spec D-2 (per-package
 //breakdown in TestLoadsStdLib); the printer turns any future drift into a
 //per-package diff instead of a bare FAIL line.
-constexpr std::size_t kStdlibSymbolPin = 446;
+constexpr std::size_t kStdlibSymbolPin = 647;
 
 static void PrintIndexShape(const langservice::SymbolIndex &index)
 {
@@ -61,12 +62,17 @@ static void TestLoadsStdLib()
     NullLogger logger;
     BuildEnvironment env(params, logger);
 
-    // 443 records: the free-function surface — io 22 (13 natives + 5
+    // 647 records (443 from the dev line plus the device line's delta, plus the v0.17.1-v0.17.5 exception fields: Throwable.asyncBacktrace, Cancelled.reason and ExceptionGroup.exceptions): the free-function surface — io 22 (13 natives + 5
     // typed-reader wrappers + the 4 base64 codecs; the v11 clock/park
     // natives and the byte helpers moved from net), math 26 (the
-    // v0.13.12 CSPRNG byte surface randomBytes), fs 12 (the binary read
-    // pair readBytes/readFloats, plus the v0.13.12 writeBytes and
-    // modifiedTimeMs),
+    // v0.13.12 CSPRNG byte surface randomBytes), fs 26 (the binary
+    // read pair readBytes/readFloats, the v0.13.12 writeBytes and
+    // modifiedTimeMs, the v0.16.30 lexical path family: join (now
+    // a .n body), basename, dirname, extension, normalize,
+    // isAbsolute, and the v0.16.30 native face: the attribute trio
+    // createdTimeMs/accessedTimeMs/isReadOnly, the operation trio
+    // copy/move/removeTree, listDirs, and the cwd native with the
+    // absolute composition),
     // thread 7 (the K3 materialized package plus
     // the P2-2 failure probes), tensor 200 (the v0.12.7 surface:
     // broadcasting elementwise with scalar arms, the view family
@@ -76,10 +82,11 @@ static void TestLoadsStdLib()
     // the v0.13.7 vector-ops layer: neg, the reversed scalar arms,
     // axis max/min, gather, argmax/argmin, eq, oneHot, uniform, and
     // the activation additions reluGrad/tanh),
-    // net 18 (the script ping plus the internal _nowMs/_lastErrorText/_lastErrorCode/
-    // _throwNet/_ping/resolveList, the 4 _tcpResolve* natives that stay
-    // in the root, the internal _toBytes/_fromBytes, and the 5 _icmp*
-    // natives), net.tcp 16 (the _tcp* natives incl. the option setters),
+    // net 20 (the script ping and pingWakeOverruns plus the internal
+    // _nowMs/_lastErrorText/_lastErrorCode/_throwNet/_ping/
+    // _pingWakeOverruns/resolveList, the 4 _tcpResolve* natives that
+    // stay in the root, the internal _toBytes/_fromBytes, and the 5
+    // _icmp* natives), net.tcp 16 (the _tcp* natives incl. the option setters),
     // net.udp 20 (the _udp* natives), system 2 (the wall and
     // monotonic clocks), url 4 (the percent and form codecs),
     // gzip 4 (the compress/decompress wrappers and the
@@ -128,6 +135,11 @@ static void TestLoadsStdLib()
     // from the file's path under the library root, dotted for
     // sub-directories (stdlib/http/client.n indexes as http.client),
     // not from any in-file head.
+    //The v0.14.25 device-line merge adds the tensor surface's four
+    //modules (root 26, tensor.kernel 253, tensor.index 84 and
+    //tensor.device 20 = 383 records, +183 over the 200 above) and two
+    //net natives (SocketException's named error-code readers
+    //_errAddrInUse/_errHostNotFound), moving the pin 443 -> 628.
     if (env.LibraryIndex().size() != kStdlibSymbolPin)
         PrintIndexShape(env.LibraryIndex());
     CHECK(env.LibraryIndex().size() == kStdlibSymbolPin);
@@ -135,7 +147,7 @@ static void TestLoadsStdLib()
     //The "io" in this lookup now comes from the file's PATH (the stem of
     //io.n), not from any in-file head — same string, new source of truth.
     const langservice::SymbolInfo* print =
-        env.LibraryIndex().Resolve("io", "print");
+        env.LibraryIndex().Resolve("io", "printLine");
     CHECK(print != nullptr);
     if (print) {
         CHECK(print->native);
@@ -156,7 +168,7 @@ static void TestEmptyDirLeavesIndexEmpty()
     NullLogger logger;
     BuildEnvironment env(params, logger);
     CHECK(env.LibraryIndex().size() == 0);
-    CHECK(env.LibraryIndex().Resolve("io", "print") == nullptr);
+    CHECK(env.LibraryIndex().Resolve("io", "printLine") == nullptr);
 }
 
 //Low 2 defect A: the lazy single-file index load must derive the package

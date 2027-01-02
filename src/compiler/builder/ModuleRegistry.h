@@ -11,7 +11,9 @@ gate (module import visibility plan, spec §6).
 #include <unordered_map>
 #include <functional>
 #include <cstdint>
+#ifndef Q_MOC_RUN
 #include <filesystem>
+#endif
 #include <memory>
 #include "SyntaxNode.h"
 #include "GenericInstanceRegistry.h"
@@ -24,6 +26,8 @@ class SnField;
 class SnFunction;
 class SnClassDecl;
 class TranslationUnit;
+class SyntaxTree;
+class SnNamespace;
 struct ImportSpec;
 
 //Predicate deciding whether a single-segment name is a known library
@@ -252,6 +256,15 @@ public:
 		const std::string& path,
 		const std::string& calleeName) const;
 
+	//Same-name functions across a whole package: every registered unit
+	//whose path is pkgRoot itself or a dotted submodule (pkgRoot.*).
+	//Implicit lowerings resolve through this instead of a hard-coded
+	//submodule path, so the physical module split stays invisible to
+	//the language surface (a package exposes one primitive per name).
+	std::vector<SnFunction*> ModuleFunctionsInPackage(
+		const std::string& pkgRoot,
+		const std::string& calleeName) const;
+
 	//Find a type declaration (class/struct/enum/interface) named
 	//typeName inside the registered unit path — project, inline library
 	//or external unit stub alike. Returns null when the unit or the
@@ -361,6 +374,17 @@ public:
 		return *m_upSyntheticBuiltins;
 	}
 
+	//v0.16.29 de-singleton (design §1.3): the tree this registry's root
+	//scans read. Attached once by the owning ModuleBuilder's
+	//constructor; NOT cleared by Reset (the handle names the tree
+	//object — the entries' owner tags point INTO the tree and are
+	//Reset's business); a standalone registry (no AttachTree) keeps
+	//the null handle and the null-root short circuits answer as
+	//before (test_generic_decl's standalone registry shape).
+	void AttachTree(SyntaxTree &tree) { m_pTree = &tree; }
+	//The attached tree's root; null with no tree attached.
+	SnNamespace *TreeRoot() const;
+
 	uint32_t ModuleCount() const
 	{
 		return static_cast<uint32_t>(m_modules.size());
@@ -434,6 +458,8 @@ private:
 	//SyntheticBuiltinRegistry.h).
 	std::unique_ptr<SyntheticBuiltinRegistry> m_upSyntheticBuiltins
 		= std::make_unique<SyntheticBuiltinRegistry>();
+	//v0.16.29: the attached tree whose root the scans read (AttachTree).
+	SyntaxTree *m_pTree = nullptr;
 };
 
 } //namespace nlang

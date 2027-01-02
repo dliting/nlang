@@ -10,8 +10,8 @@ class IntBox implements Container<int>
 {
     int[] m_items;
     public IntBox() { m_items = int[4]; }
-    public int get(int i) { return m_items[i]; }
-    public int size() { return 4; }
+    public override int get(int i) { return m_items[i]; }
+    public override int size() { return 4; }
     public void set(int i, int v) { m_items[i] = v; }
 }
 int main()

@@ -1,0 +1,7 @@
+// `enum += enum` as well.
+enum Color { Red, Green }
+int main() {
+    Color c = Color.Red;
+    c += Color.Green;
+    return 0;
+}

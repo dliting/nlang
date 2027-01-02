@@ -26,7 +26,7 @@ int main() {
     if (root.get("db").getObject().get("host").getString() != "localhost") { bad = bad + 1; }
     if (root.get("nothing").kind() != JsonKind.Null) { bad = bad + 1; }
     if (root.has("port") != true) { bad = bad + 1; }
-    if (root.count() != 6) { bad = bad + 1; }
+    if (root.length() != 6) { bad = bad + 1; }
     List<string> keys = root.names();
     if (keys.length() != 6) { bad = bad + 1; }
     if (keys.get(0) != "name") { bad = bad + 1; }

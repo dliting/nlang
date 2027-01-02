@@ -162,7 +162,7 @@ bool ScriptParser::ParseUnit(TranslationUnit &unit,
 
 bool ScriptParser::ParseFragment(const std::string &spanText,
 	const ScriptLocation &spanStart,
-	std::vector<SnExpression*> &outArgs)
+	std::vector<SnExpression*> &outArgs, bool forceComparison)
 {
 	const std::string sSource =
 		std::string(kWrapperHead) + spanText + kWrapperTail;
@@ -182,7 +182,8 @@ bool ScriptParser::ParseFragment(const std::string &spanText,
 	scratchEnv.CurrModule(*pScratchModule);
 
 	ScriptParser fragParser(scratchEnv);
-	fragParser.Scanner().SetForceComparisonReads(true);
+	if (forceComparison)
+		fragParser.Scanner().SetForceComparisonReads(true);
 	TranslationUnit scratchUnit("__rescue_span.n");
 	if (!fragParser.ParseUnit(scratchUnit, false, sSource.c_str())
 		|| scratchEnv.HasError())
@@ -195,6 +196,13 @@ bool ScriptParser::ParseFragment(const std::string &spanText,
 		return false;
 	DetachRescuedArgs(*pCall, spanStart, outArgs);
 	return !outArgs.empty();
+}
+
+bool ScriptParser::ParseExpressionFragment(const std::string &spanText,
+	const ScriptLocation &spanStart,
+	std::vector<SnExpression*> &outArgs)
+{
+	return ParseFragment(spanText, spanStart, outArgs, false);
 }
 
 std::string ScriptParser::CaptureSpanText(const ScriptLocation &begin,

@@ -1,0 +1,5 @@
+// A numeric literal is a valid interpolation expression now.
+int main() {
+    string s = "${123}";
+    return s.length();
+}

@@ -30,7 +30,10 @@ def main():
             if replay:
                 args.extend(["--replay", "--nvm", vm])
             result = subprocess.run(args, capture_output=True, timeout=125)
-            assert result.returncode == int(not ok) and output.exists(), (name, result.stderr[:500])
+            #v0.16.32 sec2: ok cases exit 0; a refusal or defect can exit
+            #1 (defective) or 2 (incomplete, e.g. the unresolved native
+            #call in the unknown case) — all of them gate-blocked.
+            assert (result.returncode == 0) == ok and output.exists(), (name, result.stderr[:500])
             report = json.loads(output.read_text(encoding="utf8"))
             assert report["full"]["gate"] == ("passed" if ok else "blocked")
             assert source.read_text(encoding="utf8") == code

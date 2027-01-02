@@ -23,8 +23,8 @@ class Buffer implements Cursor {
     @requires(capacity >= 0)
     @ensures(remaining() == capacity)
     public Buffer(int capacity) { this.size = capacity; this.pos = 0; }
-    public int remaining() { return this.size - this.pos; }
-    public bool skip(int n) {
+    public override int remaining() { return this.size - this.pos; }
+    public override bool skip(int n) {
         if (n > this.size - this.pos) { return false; }
         @assert(pos + n <= size);
         this.pos = this.pos + n;

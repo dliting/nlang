@@ -1,0 +1,5 @@
+// Enum bitwise operands are rejected (no flags opt-in in this language).
+enum Color { Red = 1, Green = 2 }
+int main() {
+    return Color.Red & Color.Green;
+}

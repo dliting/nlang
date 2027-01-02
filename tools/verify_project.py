@@ -29,11 +29,20 @@ def policy_baseline(policy):
 
 def snapshot(root, entry, compiler, solver, nvm, io_ref=None, io_native=None, policy=None):
     files = sorted(root.rglob("*.n"))
+    artifacts = sorted(p for pattern in ("*.ncu", "*.npkg")
+                       for p in root.rglob(pattern) if p.is_file())
     if entry not in files or any(p.resolve() != p or not p.is_file() for p in files):
         raise ValueError("expected regular source files and an entry under the project root")
     inputs = {"schema": 6, "entry": entry.relative_to(root).as_posix(),
               "sources": {p.relative_to(root).as_posix(): fingerprint(p) for p in files},
               "compiler": fingerprint(compiler), "solver": fingerprint(solver)}
+    if artifacts:
+        # Imported packs are verification inputs too: the trusted faces a
+        # proof consumes live in these binaries, so a swapped artifact
+        # voids the record exactly as a source edit would (design §3 T6).
+        # Absent artifacts leave the inputs unchanged — additive only.
+        inputs["artifacts"] = {p.relative_to(root).as_posix(): fingerprint(p)
+                               for p in artifacts}
     if nvm:
         inputs.update({"schema": 7, "runtime": fingerprint(nvm), "boundary_model": "nvm-scheduler-v2"})
     if io_ref:
@@ -63,9 +72,18 @@ def verify(root, entry, compiler, solver, summary, check, nvm=None, io_ref=None,
     for name in current["sources"]:
         if root / name != entry:
             command.extend(["--dependency", root / name])
-    run = subprocess.run([*command, entry], capture_output=True, timeout=300)
+    # Import discovery anchors on the process cwd (the entry's directory
+    # alone is not the search path): run the compiler at the project root
+    # so sibling pack artifacts resolve as they would for the user.
+    run = subprocess.run([*command, entry], capture_output=True, timeout=300,
+                         cwd=root)
     report = json.loads(run.stdout)
-    if run.returncode != 0 or report.get("gate") != "passed" or not validate(report):
+    #v0.16.32 sec2: the gate is the merge verdict — the evidence this
+    #tool records. Exit codes 1/2 carry conclusion information (assert
+    #defects, incomplete sweep functions) that a gate-passed project may
+    #legitimately carry; exit 3 (tool error) or a blocked gate refuse.
+    if (run.returncode not in (0, 1, 2) or report.get("gate") != "passed"
+            or not validate(report)):
         print(json.dumps(report, ensure_ascii=False))
         return 1
     if snapshot(root, entry, compiler, solver, nvm, io_ref, io_native, policy) != current:

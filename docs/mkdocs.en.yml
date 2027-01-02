@@ -24,6 +24,7 @@ nav:
           - Functions and Modules: getting-started/function-features.md
       - Three Ways to Run: getting-started/running.md
       - Debugging in nide: getting-started/debugging.md
+      - Verification Guide: getting-started/verification-guide.md
       - FAQ: getting-started/faq.md
       - Extending NLang: getting-started/extending-nlang.md
       - Embedding NLang in Other Programs: getting-started/embedding-nlang.md

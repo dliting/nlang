@@ -7,7 +7,7 @@ public interface Greeter {
 }
 
 public class Widget implements Greeter {
-    string greet() {
+    override string greet() {
         return "hi";
     }
 }

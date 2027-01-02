@@ -159,7 +159,7 @@ std::string SnBinaryExpr::ToString() const
 SnNewExpr::SnNewExpr(SnFieldExpr *pClassName, UniquePtrList<SnExpression> upArgs,
 	const ISourceLocation &loc) :
 	Super_(s_Kind, loc), m_pClassName(pClassName),
-	m_pArgs(CreateChildNodes(upArgs, this)), m_pClassDecl(nullptr)
+	m_upArgs(CreateChildNodes(upArgs, this)), m_pClassDecl(nullptr)
 {
 	NLANG_ASSERT(m_pClassName);
 	AddChild(m_pClassName);
@@ -167,6 +167,7 @@ SnNewExpr::SnNewExpr(SnFieldExpr *pClassName, UniquePtrList<SnExpression> upArgs
 
 SnNewExpr::~SnNewExpr()
 {
+	// m_upArgs is now unique_ptr - auto-deleted
 }
 
 bool SnNewExpr::IsDataExpr() const
@@ -300,6 +301,20 @@ bool SnSubscriptExpr::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
 		}
 	}
 	return Super_::ReplaceChildNode(pOld, pNew);
+}
+
+void SnSubscriptExpr::ReattachItems()
+{
+	//Precondition: the post-adoption state — an empty child list and
+	//unattached base/index slots (asserted; a still-attached item here
+	//means the caller's unwind order is wrong).
+	NLANG_ASSERT(m_pArray && !m_pArray->Parent());
+	for (auto *pIndex : m_pIndices)
+		NLANG_ASSERT(pIndex && !pIndex->Parent());
+	NLANG_ASSERT(Children().empty());
+	AddChild(m_pArray);
+	for (auto *pIndex : m_pIndices)
+		AddChild(pIndex);
 }
 
 SnSliceItemExpr::SnSliceItemExpr(SnExpression *pHead, SnExpression *pStop,

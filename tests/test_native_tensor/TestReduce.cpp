@@ -137,6 +137,32 @@ void CheckAddIntoAxisSum() {
     NTT_PASS();
 }
 
+//Flat addIntoF64FromF32 tail sweep: the count%4=0/1 shapes read two
+//f32 lanes past the row before the SSE2 fix; every group-boundary
+//shape must stay exact on all three tiers.
+void CheckAddIntoFlatCounts() {
+    for (int64_t n = 1; n <= 9; ++n) {
+        std::mt19937 rng(81u + unsigned(n));
+        std::uniform_real_distribution<double> span(-1.0, 1.0);
+        std::vector<float> x(n);
+        std::vector<double> want(n), got(n, 0.0);
+        for (int64_t i = 0; i < n; ++i) {
+            x[i] = static_cast<float>(span(rng));
+            want[i] = static_cast<double>(x[i]);
+        }
+        tensor::ActiveKernelOps().addIntoF64FromF32(
+            got.data(), x.data(), n);
+        double worst = 0.0;
+        for (int64_t i = 0; i < n; ++i) {
+            worst = std::max(worst, std::fabs(got[i] - want[i]));
+        }
+        NTT_CHECK(worst <= 1e-12,
+                  std::string("flat addInto (n ") + std::to_string(n)
+                      + ", worst " + std::to_string(worst) + ")");
+    }
+    NTT_PASS();
+}
+
 } // namespace
 
 int RunReduceTests() {
@@ -144,6 +170,16 @@ int RunReduceTests() {
     CheckSum<double>(4096, 32u);
     CheckDot<float>(4096, 33u);
     CheckDot<double>(4096, 34u);
+    //Tail-shape sweep: every group-boundary shape the tiered kernels
+    //can see (count%4=0/1 historically overread on SSE2; 8/9 also pin
+    //the AVX2 i+8 boundary). All three tier entries run this sweep.
+    for (int64_t n = 1; n <= 9; ++n) {
+        CheckSum<float>(n, 41u + unsigned(n));
+        CheckSum<double>(n, 51u + unsigned(n));
+        CheckDot<float>(n, 61u + unsigned(n));
+        CheckDot<double>(n, 71u + unsigned(n));
+    }
+    CheckAddIntoFlatCounts();
     CheckMaxSemantics<float>();
     CheckMaxSemantics<double>();
     CheckAddIntoAxisSum();

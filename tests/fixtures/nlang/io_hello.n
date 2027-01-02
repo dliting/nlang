@@ -4,5 +4,5 @@
 // discovery). This pins that seam end to end: exit 3 plus the printed
 // line on stdout.
 import io;
-io.print("hello from io");
+io.printLine("hello from io");
 return 3;

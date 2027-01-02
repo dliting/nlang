@@ -4,7 +4,7 @@
 //CallNative's not-registered check; this locks the VM-internal virtual
 //dispatch path (FormatArray -> InvokeVirtualToString) to the same rule.
 class C {
-    public native string toString();
+    public override native string toString();
 }
 
 int main() {

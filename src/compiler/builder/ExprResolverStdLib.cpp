@@ -43,7 +43,8 @@ void ExprResolveAccessor::FinishConsumedMember(
 {
 	if (!snMember.m_pField)
 	{
-		auto *pSentinel = SnType::Instance();
+		auto *pSentinel = SyntaxTree::Current().FindNodeT<SnType>(
+			*RnType::Instance());
 		snMember.m_pField = pSentinel;
 		snMember.EvalDataType(pSentinel);
 	}
@@ -83,7 +84,7 @@ bool ExprResolveAccessor::TryResolveModuleCallTarget(
 	//D-29 rule 1 (ruling 45): one question decides the claim — where the
 	//module path ends. The chain addresses a module-level call when its
 	//longest known module-path prefix is the whole chain (a package
-	//function, `io.print`) and no type is anchored anywhere along the way.
+	//function, `io.printLine`) and no type is anchored anywhere along the way.
 	//A type at any known prefix (`lib.Mix.f`, `utils.helper.Widget.answer`,
 	//`http.HttpResponse.reasonPhraseFor`) is a qualified type access at any
 	//depth and the type-receiver path owns it; the m12 tie is its shallowest

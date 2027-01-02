@@ -4,6 +4,6 @@
 import io;
 void f() { }
 int main() {
-    io.print(f());
+    io.printLine(f());
     return 0;
 }

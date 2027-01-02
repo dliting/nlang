@@ -1,0 +1,23 @@
+// Device-line P4: the backend surface (backend() plus the transfer
+// surface toDevice/toHost), hardware-independent — it must pass on both
+// the cpu baseline and the cuda double-run. On cpu the transfer is a
+// no-op (toDevice/toHost return the same elements, the kernels are the
+// host path); on cuda it performs the real device transfers.
+import tensor;
+import tensor.kernel;
+import tensor.device;
+
+int main() {
+    string b = tensor.device.backend();
+    if (b != "cpu" && b != "cuda") return 1;
+
+    float[] host = tensor.full(4, 2.0f);
+    host[1] = 5.0f;
+    float[] same = tensor.device.toDevice(host);
+    if (same[1] != 5.0f) return 2;
+    if (tensor.kernel.sum(tensor.device.toHost(same)) != 11.0f) return 3;
+
+    float[] doubled = host + host;
+    if (tensor.kernel.sum(doubled) != 22.0f) return 4;
+    return 0;
+}

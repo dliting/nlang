@@ -10,8 +10,8 @@ interface IGreeter {
 
 class En implements IGreeter {
     public int count;
-    public int hello() { return this.count; }
-    public void bump(int by) { this.count = this.count + by; }
+    public override int hello() { return this.count; }
+    public override void bump(int by) { this.count = this.count + by; }
 }
 
 int main() {

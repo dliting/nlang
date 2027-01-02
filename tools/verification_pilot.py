@@ -169,8 +169,6 @@ PROJECTS = {
 }
 
 
-
-
 def stdlib_source(stdlib):
     repo = digest_file(origin_paths(PROJECTS["stdlib_io"])["io.n"])
     built = stdlib / "io.n"
@@ -184,8 +182,6 @@ def run_files(run, originals):
         files[name] = transform(files[name])
     files.update(run.get("add", {}))
     return files
-
-
 
 
 def execute(argv, work):
@@ -202,7 +198,9 @@ def aggregate(report, target, prop):
     reason = next((row.get("message", "") for row in rows if row.get("message")), "")
     if "Failed" in statuses:
         return "Failed", reason
-    if "Unsupported" in statuses:
+    #v0.16.34 sec5: the verifier reports Unknown; the pilot keeps its own
+    #Unsupported label for that family, so fixtures and docs stay stable.
+    if "Unsupported" in statuses or "Unknown" in statuses:
         return "Unsupported", reason
     if "Verified" in statuses:
         return "Verified", reason

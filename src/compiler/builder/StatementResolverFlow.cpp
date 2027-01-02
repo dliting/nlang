@@ -147,7 +147,7 @@ StatementResolveAccessor::ResolveOneForInitHead(SnForStmt &sn,
 		paragraph.SwapLocal(d.name, pLocal));
 	if (d.pInitExpr) {
 		auto *pAssign = BuildForInitAssign(decl, d, &paragraph);
-		sn.InitExtras().push_back(pAssign);
+		sn.InitExtras().emplace_back(pAssign);
 	}
 	return displacement;
 }

@@ -23,6 +23,21 @@ namespace {
 VmNativeHost* Wrap(NativeHost* self) {
     return reinterpret_cast<VmNativeHost*>(self);
 }
+
+//The overlay tail's kinds (0.14.24 D1): the full streamable scalar
+//universe — 12 scalar primitives plus string — so the same fix covers
+//the cross-process stream reader (whose kind domain is exactly this,
+//see VmExecutorSerArray.h), not only the six NEK creatable kinds
+//(NativeHost.h, a strict subset). Ranks 1..kMaxArrayRank complete the
+//space; the row space itself is the stream-side accept whitelist.
+constexpr uint8_t kOverlayKinds[] = {
+    RTK_Int32, RTK_Float, RTK_String,
+    RTK_Byte, RTK_UByte, RTK_Short, RTK_UShort, RTK_UInt32,
+    RTK_Long, RTK_ULong, RTK_Double, RTK_Bool, RTK_Char,
+};
+constexpr size_t kOverlayRowCount =
+    sizeof(kOverlayKinds) / sizeof(kOverlayKinds[0])
+    * static_cast<size_t>(kMaxArrayRank);
 } // namespace
 
 //Contract (NativeHost.h): the view's pointers are valid for the duration
@@ -42,7 +57,8 @@ VmNativeHost* Wrap(NativeHost* self) {
 static void FillArrayView(NativeArrayView* out,
                           std::vector<int32_t>& record,
                           const CompiledArrayType& at,
-                          size_t payloadBase) {
+                          size_t payloadBase, uint8_t residency,
+                          uint8_t device) {
     //Stage-2 header: [2]=rank, [3]=elemCount, [4..]=dims, payload after
     //the padded header.
     const int32_t rank = record[2];
@@ -60,10 +76,20 @@ static void FillArrayView(NativeArrayView* out,
     out->elemKind = at.elemKind;
     out->elemCellBytes = static_cast<uint8_t>(
         ArrayElemCells(at.elemKind) * kHeapCellBytes);
-    out->reserved[0] = 0;
-    out->reserved[1] = 0;
+    out->reserved[0] = residency;   //ABI v13: payload residency
+    //ABI v16: the device id of a device payload; host payloads stay 0.
+    out->reserved[1] = residency == 1 ? device : 0;
     out->offset = 0;   //owning array: data already points at element zero
-    out->data = record.data() + payloadBase;   //payload base
+    if (residency == 1) {
+        //The device record's payload area is the descriptor: two int32
+        //cells holding the 64-bit device pointer.
+        void* devicePtr = nullptr;
+        std::memcpy(&devicePtr, record.data() + payloadBase,
+                    sizeof(devicePtr));
+        out->data = devicePtr;
+    } else {
+        out->data = record.data() + payloadBase;   //payload base
+    }
 }
 
 //ABI v10 view arm of getArrayView: fill from the VIEW record's own
@@ -76,7 +102,8 @@ static void FillViewArrayView(NativeArrayView* out,
                               std::vector<int32_t>& view,
                               std::vector<int32_t>& owner,
                               const CompiledArrayType& at,
-                              size_t ownerPayloadBase) {
+                              size_t ownerPayloadBase, uint8_t residency,
+                              uint8_t device) {
     const int32_t rank = view[2];
     for (int32_t d = 0; d < rank; ++d)
         out->stridesInline[d] =
@@ -88,10 +115,19 @@ static void FillViewArrayView(NativeArrayView* out,
     out->elemKind = at.elemKind;
     out->elemCellBytes = static_cast<uint8_t>(
         ArrayElemCells(at.elemKind) * kHeapCellBytes);
-    out->reserved[0] = 0;
-    out->reserved[1] = 0;
+    out->reserved[0] = residency;   //ABI v13: owner payload residency
+    //ABI v16: the owner's device id rides the view (a view never lives
+    //on a device other than its owner's); host owners stay 0.
+    out->reserved[1] = residency == 1 ? device : 0;
     out->offset = view[ArrayViewOffsetCell(static_cast<uint8_t>(rank))];
-    out->data = owner.data() + ownerPayloadBase;
+    if (residency == 1) {
+        void* devicePtr = nullptr;
+        std::memcpy(&devicePtr, owner.data() + ownerPayloadBase,
+                    sizeof(devicePtr));
+        out->data = devicePtr;
+    } else {
+        out->data = owner.data() + ownerPayloadBase;
+    }
 }
 
 //ABI v10 view-record arm of NativeGetArrayView (declaration in
@@ -116,12 +152,14 @@ void VmExecutor::FillViewRecordArrayView(VmExecutor* e, int32_t handle,
     const int32_t viewTypeIdx = view[1];
     if (viewTypeIdx < 0
         || static_cast<size_t>(viewTypeIdx)
-            >= e->m_currModule->arrayTypes.size())
+            >= e->m_arrayTypeRows.size())
         e->RaiseNlangExceptionBase(
             "getArrayView: corrupt array type index");
     FillViewArrayView(out, view, owner,
-        e->m_currModule->arrayTypes[static_cast<size_t>(viewTypeIdx)],
-        ArrayPayloadBase(owner));
+        e->m_arrayTypeRows[static_cast<size_t>(viewTypeIdx)],
+        ArrayPayloadBase(owner),
+        e->m_arrResidency[static_cast<size_t>(target)],
+        e->m_arrDevice[static_cast<size_t>(target)]);
 }
 
 int VmExecutor::NativeGetArrayView(NativeHost* self, int32_t handle,
@@ -150,16 +188,18 @@ int VmExecutor::NativeGetArrayView(NativeHost* self, int32_t handle,
     auto& record = e->m_structHeap[static_cast<size_t>(handle)];
     //Validate before reading any header cell: ArrayPayloadBase covers the
     //fixed header, the rank range, and the dims run in one place. The
-    //arrayTypes index is bounds-checked here too — a corrupt record[1]
-    //must not index the module table (or the record) out of range.
+    //row-space index is bounds-checked here too — a corrupt record[1]
+    //must not index the row space (or the record) out of range.
     const size_t payloadBase = ArrayPayloadBase(record);
     const int32_t arrayTypeIdx = record[1];
-    const auto& arrayTypes = e->m_currModule->arrayTypes;
+    const auto& rows = e->m_arrayTypeRows;
     if (arrayTypeIdx < 0
-        || static_cast<size_t>(arrayTypeIdx) >= arrayTypes.size())
+        || static_cast<size_t>(arrayTypeIdx) >= rows.size())
         e->RaiseNlangExceptionBase("getArrayView: corrupt array type index");
     FillArrayView(out, record,
-                  arrayTypes[static_cast<size_t>(arrayTypeIdx)], payloadBase);
+                  rows[static_cast<size_t>(arrayTypeIdx)], payloadBase,
+                  e->m_arrResidency[static_cast<size_t>(handle)],
+                  e->m_arrDevice[static_cast<size_t>(handle)]);
     return 1;
 }
 
@@ -244,11 +284,11 @@ uint16_t VmExecutor::ResolveViewOwnerType(VmExecutor* e, int32_t targetHandle,
         e->m_structHeap[static_cast<size_t>(ownerIdx)][1];
     if (ownerTypeIdx < 0
         || static_cast<size_t>(ownerTypeIdx)
-            >= e->m_currModule->arrayTypes.size())
+            >= e->m_arrayTypeRows.size())
         e->RaiseNlangExceptionBase(
             "newArrayView: corrupt array type index");
     const uint8_t elemKind =
-        e->m_currModule->arrayTypes[static_cast<size_t>(ownerTypeIdx)]
+        e->m_arrayTypeRows[static_cast<size_t>(ownerTypeIdx)]
             .elemKind;
     //The scalar-array type rows exist for the four creatable kinds; a
     //target of any other kind could never be addressed from NLang code.
@@ -299,18 +339,45 @@ uint16_t VmExecutor::FindScalarArrayTypeIdx(uint8_t elemRtk,
     return FindArrayTypeDef(elemRtk, 0xFFFF, rank);
 }
 
-//General row lookup by (elemKind, elemTypeIdx, rank) — the scalar
-//finder is the elemTypeIdx==0xFFFF case, struct/string rows carry
-//their element type index. A miss means the shape was never declared
-//in this module (an invariant break for native creation; for readArray
-//a stream naming a shape the reader never declared).
+//Build the VM-owned full row space (0.14.24 D1/D3b): module rows first
+//so declared shapes keep their compile-time row indices (the as-cast
+//identity depends on it), then the pre-registered overlay tail. Called
+//at run bind, single-threaded; nothing writes the member afterwards.
+void VmExecutor::BuildArrayRowSpace() {
+    m_arrayTypeRows.clear();
+    const auto& moduleRows = m_currModule->arrayTypes;
+    //Row indices live in uint16 cells (record[1], m_slotStructIdx):
+    //the module table must leave room for the tail.
+    if (moduleRows.size() + kOverlayRowCount > 0xFFFF)
+        throw std::runtime_error(
+            "NLang VM: module array type table too large for the "
+            "uint16 row-index space");
+    m_arrayTypeRows.reserve(moduleRows.size() + kOverlayRowCount);
+    m_arrayTypeRows.insert(m_arrayTypeRows.end(), moduleRows.begin(),
+                           moduleRows.end());
+    for (const uint8_t kind : kOverlayKinds) {
+        for (uint8_t rank = 1; rank <= kMaxArrayRank; ++rank) {
+            CompiledArrayType row;
+            row.elemKind = kind;
+            row.elemTypeIdx = 0xFFFF;
+            row.rank = rank;
+            m_arrayTypeRows.push_back(row);
+        }
+    }
+}
+
+//General row lookup by (elemKind, elemTypeIdx, rank) in the full
+//row space — the scalar finder is the elemTypeIdx==0xFFFF case, struct
+//rows carry their element type index. Module rows sit first and the
+//table is deduped at compile/link time (NcuLinker's MergeArrayTypes),
+//so the first exact match is today's index for every declared shape.
 uint16_t VmExecutor::FindArrayTypeDef(uint8_t elemRtk, uint16_t elemTypeIdx,
                                       uint8_t rank) const {
     if (!m_currModule) {
         throw std::runtime_error(
             "NLang VM: no linked module for array-type lookup");
     }
-    const auto& table = m_currModule->arrayTypes;
+    const auto& table = m_arrayTypeRows;
     for (size_t i = 0; i < table.size(); ++i) {
         //Rank filter: without it int[] and int[,] would collapse onto
         //one entry — native creation picks the entry matching its rank.
@@ -320,10 +387,11 @@ uint16_t VmExecutor::FindArrayTypeDef(uint8_t elemRtk, uint16_t elemTypeIdx,
             return static_cast<uint16_t>(i);
         }
     }
-    //The unified-library mechanism inlines every stdlib TU, so each
-    //tensor signature's array type is registered at compile time. A miss
-    //here means a (kind, element type, rank) the program never declared
-    //— an invariant break, not a runtime condition.
+    //The row space is the accept whitelist (0.14.24 D4): creation
+    //entries gate their creatable kinds before getting here, so a miss
+    //names a stream (or a hand-crafted stream) outside the declared
+    //and pre-registered shapes — an unknown kind, or a struct element
+    //type the reader never declared. The diagnostic text is unchanged.
     throw std::runtime_error(
         "NLang VM: no array type registered for elem kind "
         + std::to_string(static_cast<int>(elemRtk)) + " type idx "

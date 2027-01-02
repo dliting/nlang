@@ -33,6 +33,21 @@ struct FunctionReport {
 // the full signature, so same-name overloads are distinct targets. Every
 // consumer (policy files, --defer, the dependency index, report keys) uses it.
 NLANG_COMPILER_API std::string TargetKey(const SnFunction&);
+//A face with nothing to prove inside: no value-semantics body to walk
+// (bodyless declaration, generic declaration, native implementation) or
+// not a namespace-level function. Its contract still binds call sites —
+// requires is checked there, ensures is assumed — but the face itself is
+// a trusted dependency, never a verification target (0.16.31 design §4:
+// contract-carrying stdlib native declarations stay out of the target
+// set and the index flags them opaque).
+NLANG_COMPILER_API bool HasProofBody(const SnFunction&);
+//v0.16.32 design §2: the default range is every function and method
+//defined in the analyzed sources. A body that is not a generic or
+//native declaration can be walked — namespace-level or not — so the
+//default targeting predicate drops both the namespace requirement and
+//the contract-clause requirement HasProofBody callers keep. Faces
+//without an analyzable body stay trusted dependencies.
+NLANG_COMPILER_API bool HasAnalyzableBody(const SnFunction&);
 struct CallReport {
     std::vector<FunctionReport> functions;
     bool complete = false;

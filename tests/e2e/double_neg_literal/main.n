@@ -6,7 +6,7 @@ enum E { A = 5 }
 
 int main() {
     double d = -1.5;
-    io.print(d);
+    io.printLine(d);
     int i = -5;
     assert(i == -5);
     long m = -9223372036854775808;  // negated 2^63 folds to long min
@@ -14,10 +14,10 @@ int main() {
     int x = -1;
     switch (x) {
     case -1:
-        io.print("hit");
+        io.printLine("hit");
         break;
     default:
-        io.print("wrong");
+        io.printLine("wrong");
     }
     E e = E.A;
     assert((e as int) == 5);

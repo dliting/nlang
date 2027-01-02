@@ -1,4 +1,4 @@
-// uniform with low > high: uncaught Exception, exit 1 by design
+// uniform with low > high: uncaught Exception, exit 101 by design
 // (mirrors math.randomi's range contract).
 import tensor;
 

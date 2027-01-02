@@ -231,6 +231,33 @@ public:
     UnitBuildResult GenerateUnits(SnNamespace& root,
                                   const std::vector<uint32_t>& unitIdxs);
 
+    //v2.37 contract summaries (0.16.31 design §3, S3-8): the per-function
+    //DIRECT effect face harvested while its body emits. Blocking is NOT
+    //decided here — the intrinsic channel stamps records after the walk
+    //of the callee that uses it, so the native/intrinsic reach resolves
+    //at FinalizeContractSummaries over this map's own-unit call graph
+    //(transitive closure; a later consumer can trust blocking/writes).
+    //A function whose body holds an unclassifiable shape (value call,
+    //new, ctor without a resolved own target) or a cross-unit callee
+    //drops its summary entirely at capture — batch 1 trusts only the
+    //single-unit closure (cross-unit callee merge is deferred).
+    struct DirectSummaryEffects {
+        std::set<std::string> writes;      //shared-state fields assigned
+        std::set<SnFunction*> ownCallees;  //resolved own-unit direct callees
+        bool nativeCall = false;           //body reached a native/intrinsic face
+        bool unclassifiable = false;       //value call / new / opaque shape
+    };
+
+    //Own-region record index of a function, or nullptr when the function
+    //is not an own-unit member (the capture walk's cross-unit probe —
+    //the capture drops a summary whose callee has no own face). The map
+    //keys on the non-const pointer (the map's vocabulary).
+    const size_t* OwnFuncIndex(SnFunction* fn) const
+    {
+        const auto it = m_funcIndexMap.find(fn);
+        return it == m_funcIndexMap.end() ? nullptr : &it->second;
+    }
+
     //Inject the library declaration index (stdlib/*.n signatures) before
     //GenerateUnits. Codegen reads param/return types from it; the
     //pointer is borrowed, not owned.
@@ -827,9 +854,6 @@ private:
     //take the emission context (emitter + resultOffset) as parameters:
     //m_pCurrEmitter/m_resultOffset are overwritten by nested emission
     //and must never be read inside a helper.
-    //Forward-declared here; defined below with the Phase 9c call
-    //machinery (the helpers only pass them by reference).
-    struct ArgBoxPlan;
 
     //Access(SnMemberExpr&) dispatch phases, in evaluation order; each
     //bool phase returns true when it emitted the expression.
@@ -1016,6 +1040,18 @@ private:
     //assign, ParaEnd. ownDescIdx (v0.13.20 Task 5): the callee's
     //method-own descriptor row (kInstDescNone when the callee declares
     //no own type parameters) — the third operand of the two call ops.
+    //v0.14.32: the signature row (params + return leaf) and own
+    //type-parameter count of one method, from its compiled record
+    //(interface members have no record and use the declaration).
+    void BuildMethodSignature(SnFunction& callee, TypeDesc& signature,
+                              uint16_t& ownTypeParamCount);
+    //v0.14.32: emit OP_CallMethodSig for a virtual/abstract/interface
+    //callee. The signature row is built from the callee's compiled
+    //function record (paramTypeDescs + qualifiers), the own-parameter
+    //count from the same record.
+    void EmitVirtualSignatureCall(SnFunction& callee,
+                                  BytecodeEmitter& emitter,
+                                  uint16_t ownDescIdx);
     void EmitMemberMethodDispatch(const SnInvokeExpr& invoke,
                                   SnFunction* callee,
                                   const ArgBoxPlan& returnPlan,
@@ -1450,6 +1486,13 @@ private:
     //(JLS 15.26.1), parked in an EvalAreaClaim(4) [base, index, old, rhs].
     void EmitCompoundAssignSubscript(SnCompoundAssignStmt& ca,
         SnSubscriptExpr& sub, int op, BytecodeEmitter& emitter);
+    //v0.14.17: tensor compound assign (m[sel] op= v) — the read view
+    //parks in claim[0], the value in claim[1]; the elementwise op
+    //dispatches over claim[0..1] into claim[2], and assignInto writes
+    //claim[0] from the summed slot. All slots are array handles, so
+    //base and items evaluate exactly once.
+    void EmitTensorCompound(SnCompoundAssignStmt& ca,
+        BytecodeEmitter& emitter);
     //0.8.4: container-subscript compound assign (li[i] op= v, d[k] op= v) —
     //sugar over get()/set() on the already-parked [base, index, result]
     //claim slots, so base and index are not re-emitted.
@@ -2367,6 +2410,12 @@ private:
     void EmitContainerGetCall(SnSubscriptExpr& sub, const ArgBoxPlan& keyBox,
                               const ArgBoxPlan& valBox,
                               BytecodeEmitter& emitter, uint16_t resultOffset);
+    //v0.14.21: the fancy-read lowering arm of Access(SnSubscriptExpr&)
+    //— the bound gather1d callee and plan emitted through the standard
+    //invoke path (the v0.13.7 binary lowering's arm relocated).
+    void EmitFancyReadInvoke(SnSubscriptExpr& sub,
+                             BytecodeEmitter& emitter,
+                             uint16_t resultOffset);
     void EmitStringByteAt(SnSubscriptExpr& sub, BytecodeEmitter& emitter,
                           uint16_t resultOffset);
 
@@ -2740,6 +2789,30 @@ private:
     std::string m_entryKey;
     CompiledModule m_compiledModule;
     std::unordered_map<SnFunction*, size_t> m_funcIndexMap;
+    std::unordered_map<size_t, DirectSummaryEffects> m_summaryDirectEffects;
+    //Per-function capture (GenerateFunction, both record arms): lowers
+    //the public face's contract clauses into compiledFunc.summary and
+    //harvests the direct effect face into m_summaryDirectEffects.
+    void CaptureContractSummary(SnFunction& func,
+                                CompiledFunction& compiledFunc,
+                                size_t funcIdx);
+    //Per-unit close (GenerateUnits, after GenerateAllBytecode): closes
+    //the blocking bit over the own-unit call graph, then clears the
+    //capture map — fingerprints stamp later at save time, over the
+    //final payload.
+    void FinalizeContractSummaries();
+    //The callee-scan half of the blocking closure (CaptureSummary.cpp):
+    //a native face blocks by definition; otherwise any own callee whose
+    //face is missing from the capture map (unknown → blocking) or that
+    //itself reaches an effect blocks. The recursion rides the caller's
+    //memoized closure.
+    bool OwnCalleeBlocks(size_t idx,
+        const std::function<bool(size_t)>& reachesEffect) const;
+    //The whole-tree passes that must precede per-unit codegen
+    //(GenerateUnits.cpp): the entry-ambiguity refusal, the §6.8
+    //shadowed-prelude set, and the producer function-table archive.
+    //False = the refusal logged and failed the build.
+    bool PrepareUnitTree(SnNamespace& root);
     //0.12.6 D1: static class field -> its module slot index (assigned
     //in declaration order at class registration; the emit-side mirror
     //of CompiledModule::staticSlots for OP_LoadStatic/OP_StoreStatic).

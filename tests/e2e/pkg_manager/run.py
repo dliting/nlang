@@ -41,7 +41,8 @@ def normalized_path(path):
 
 def write_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding='utf-8', newline='\n')
+    with path.open('w', encoding='utf-8', newline='\n') as stream:
+        stream.write(text)
 
 
 def write_project(root, name, sources, version=None, dependencies=()):
@@ -162,7 +163,7 @@ def scenario_publish_install_run(ncc, nvm, npkg, root):
         root / 'app', 'app',
         'import io;\n'
         'import libfoo;\n'
-        'int main() { io.print(libfoo.libfoo_value()); return 0; }\n',
+        'int main() { io.printLine(libfoo.libfoo_value()); return 0; }\n',
         dependencies=[('libfoo', '^1.0.0')])
     result = install(npkg, app, [registry])
     report = result.stdout
@@ -192,7 +193,7 @@ def scenario_publish_install_run(ncc, nvm, npkg, root):
 
 def scenario_narrowing(ncc, nvm, npkg, root):
     """base 1.3.0 and 1.9.0 are published; a wants ^1.2.0 (which alone
-    would take 1.9.0), b pins =1.3.0 - the app's lock lands on 1.3.0."""
+    would take 1.9.0), b pins 1.3.0 - the app's lock lands on 1.3.0."""
     registry = root / 'registry'
     out = root / 'out'
 
@@ -284,7 +285,7 @@ def scenario_stale_lock(ncc, nvm, npkg, root):
         root / 'app', 'app',
         'import io;\n'
         'import lib;\n'
-        'int main() { io.print(lib.lib_value()); return 0; }\n',
+        'int main() { io.printLine(lib.lib_value()); return 0; }\n',
         dependencies=[('lib', '^1.0.0')])
     install(npkg, app, [registry])
     build_package(ncc, app, out / 'app.npkg')
@@ -368,7 +369,7 @@ def scenario_nvm_lock(ncc, nvm, npkg, root):
         root / 'app', 'app',
         'import io;\n'
         'import libone;\n'
-        'int main() { io.print(libone.one_value()); return 0; }\n',
+        'int main() { io.printLine(libone.one_value()); return 0; }\n',
         dependencies=[('libone', '^1.0.0')])
     install(npkg, app, [registry])
     run_out = root / 'run'
@@ -414,7 +415,7 @@ def scenario_multi_registry(ncc, nvm, npkg, root):
         root / 'app', 'app',
         'import io;\n'
         'import y;\n'
-        'int main() { io.print(y.y_value()); return 0; }\n',
+        'int main() { io.printLine(y.y_value()); return 0; }\n',
         dependencies=[('y', '^1.0.0')])
     install(npkg, app, [registry_a, registry_b])
     lock = lock_text(root / 'app')
@@ -489,6 +490,26 @@ def scenario_wrong_slot(ncc, nvm, npkg, root):
     return True
 
 
+def scenario_list_no_lock(ncc, nvm, npkg, root):
+    """npkg list before the first install fails, and the error names
+    the remedy: the manual's list section promises the missing-lock
+    error points at install."""
+    registry = root / 'registry'
+    out = root / 'out'
+    lib = make_library(
+        root / 'lib', 'lib', '1.0.0',
+        {'lib.n': 'int lib_value() { return 7; }\n'})
+    build_and_publish(ncc, npkg, lib, registry, out)
+    app = make_app(
+        root / 'app', 'app', 'int main() { return 0; }\n',
+        dependencies=[('lib', '^1.0.0')])
+    run = invoke([npkg, 'list', '-p', app], expected=1)
+    if 'run npkg install' not in run.stderr:
+        raise CorpusFailure(
+            f'list error lacks the install guidance:\n{run.stderr!r}')
+    return True
+
+
 SCENARIOS = [
     ('publish_install_run', scenario_publish_install_run),
     ('narrowing', scenario_narrowing),
@@ -500,6 +521,7 @@ SCENARIOS = [
     ('multi_registry', scenario_multi_registry),
     ('upgrade', scenario_upgrade),
     ('wrong_slot', scenario_wrong_slot),
+    ('list_no_lock', scenario_list_no_lock),
 ]
 
 

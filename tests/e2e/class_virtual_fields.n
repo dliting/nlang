@@ -6,7 +6,7 @@ class Shape {
 class Rect : Shape {
     public int w;
     public int h;
-    public int area() { return this.w * this.h; }
+    public override int area() { return this.w * this.h; }
 }
 int calc(Shape s) { return s.area(); }
 int main() {

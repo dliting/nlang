@@ -28,6 +28,7 @@
 #include "SnExtraTypes.h"
 #include "SnMisc.h"
 #include "SnArrayTypeToken.h"
+#include "FancyIndexLadder.h"
 #include "ScriptLocation.h"
 #include "SyntaxTree.h"
 #include "BuildEnvironment.h"
@@ -50,13 +51,12 @@ bool IsArrayRow(const SnField *pType)
 		|| ArrayInstantiationElem(const_cast<SnField *>(pType)) != nullptr);
 }
 
+//Array arithmetic's numeric paths lower to tensor calls, so they are
+//defined for exactly the rows the tensor numeric family is — one kind
+//set, owned by FancyIndexLadder.h and shared with the fancy selection.
 bool IsNumericElementRow(const SnField *pElem)
 {
-	if (!pElem)
-		return false;
-	const NodeKind kind = pElem->Kind();
-	return kind == NK_Int32 || kind == NK_Long
-		|| kind == NK_Float || kind == NK_Double;
+	return IsFancySelectionElementKind(pElem);
 }
 
 bool IsByteElementRow(const SnField *pElem)
@@ -71,6 +71,18 @@ bool NestedOperandInvalid(const SnBinaryExpr &sn)
 {
 	return sn.Left()->IsInvalid()
 		|| (sn.Right() && sn.Right()->IsInvalid());
+}
+
+//The comparison family this lowering serves (mirrors the static
+//helper in ExprResolverBinary.cpp; the resolver TUs keep their own).
+static bool IsCompareOp(SnBinaryExpr::Operator op)
+{
+	return op == SnBinaryExpr::OP_Equal
+		|| op == SnBinaryExpr::OP_NotEqual
+		|| op == SnBinaryExpr::OP_Greater
+		|| op == SnBinaryExpr::OP_GreaterEqual
+		|| op == SnBinaryExpr::OP_Less
+		|| op == SnBinaryExpr::OP_LessEqual;
 }
 
 const char *OpSpelling(SnBinaryExpr::Operator op)
@@ -94,6 +106,33 @@ const char *TensorFnFor(SnBinaryExpr::Operator op, bool scalarLeft)
 {
 	if (op == SnBinaryExpr::OP_Neg)
 		return "neg";
+	//Comparisons: the base spelling carries a scalar overload at the
+	//same name (the add/mul precedent — overload resolution picks the
+	//(Array, scalar) arm when the right operand is a scalar), so only a
+	//scalar LEFT needs a reflected spelling: 5 < a ≡ a > 5 binds
+	//gtScalar (the spelling computes a[i] > v with the operands
+	//unchanged), the relational precedent of rsub/rdiv.
+	if (IsCompareOp(op))
+	{
+		switch (op)
+		{
+			case SnBinaryExpr::OP_Equal:
+			case SnBinaryExpr::OP_NotEqual:
+				return scalarLeft ? (op == SnBinaryExpr::OP_Equal
+					? "eqScalar" : "neScalar")
+					: (op == SnBinaryExpr::OP_Equal ? "eq" : "ne");
+			case SnBinaryExpr::OP_Greater:
+				return scalarLeft ? "ltScalar" : "gt";
+			case SnBinaryExpr::OP_GreaterEqual:
+				return scalarLeft ? "leScalar" : "ge";
+			case SnBinaryExpr::OP_Less:
+				return scalarLeft ? "gtScalar" : "lt";
+			case SnBinaryExpr::OP_LessEqual:
+				return scalarLeft ? "geScalar" : "le";
+			default:
+				return nullptr;
+		}
+	}
 	switch (op)
 	{
 		case SnBinaryExpr::OP_Add:
@@ -141,7 +180,8 @@ bool ExprResolveAccessor::TryTensorBinaryAdmission(SnBinaryExpr &sn)
 	const auto op = sn.Op();
 	if (op != SnBinaryExpr::OP_Add && op != SnBinaryExpr::OP_Sub
 		&& op != SnBinaryExpr::OP_Neg && op != SnBinaryExpr::OP_Mul
-		&& op != SnBinaryExpr::OP_Div)
+		&& op != SnBinaryExpr::OP_Div
+		&& !IsCompareOp(op))
 		return false;
 	auto *pLchk = sn.Left()->EvalDataType();
 	auto *pRchk = sn.Right() ? sn.Right()->EvalDataType() : nullptr;
@@ -152,6 +192,21 @@ bool ExprResolveAccessor::TryTensorBinaryAdmission(SnBinaryExpr &sn)
 		|| (sn.Right() && sn.Right()->ContainFlags(NF_NullLiteral));
 	if (stringSide || nullSide)
 		return false;
+	//The comparison family lowers only for NUMERIC element rows — a
+	//non-numeric array's ==/!= keep the identity comparison (the
+	//compare-gate fallback below). The arithmetic family's numeric
+	//gate rides the shape/binding as before.
+	if (IsCompareOp(op))
+	{
+		auto *pLrow = IsArrayRow(pLchk)
+			? ArrayElementRowOf(pLchk) : nullptr;
+		auto *pRrow = pRchk && IsArrayRow(pRchk)
+			? ArrayElementRowOf(pRchk) : nullptr;
+		const bool numeric = (pLrow && IsNumericElementRow(pLrow))
+			|| (pRrow && IsNumericElementRow(pRrow));
+		if (!numeric)
+			return false;
+	}
 	return TryTensorBinaryShape(sn, op);
 }
 
@@ -280,7 +335,8 @@ the tree, childless but with its operand slots pointing at the live
 plan-owned operands). Returns null when param resolution logs its own
 diagnostic; the caller consumes the binary.
 */
-SnInvokeExpr *ExprResolveAccessor::BuildTensorCallPlan(SnBinaryExpr &sn,
+std::unique_ptr<SnInvokeExpr> ExprResolveAccessor::BuildTensorCallPlan(
+	SnBinaryExpr &sn,
 	const char *fnName, bool unary, bool scalarLeft)
 {
 	UniquePtrList<SnExpression> params;
@@ -310,15 +366,16 @@ SnInvokeExpr *ExprResolveAccessor::BuildTensorCallPlan(SnBinaryExpr &sn,
 		}
 	}
 
-	auto pPlan = new SnInvokeExpr(new std::string(fnName),
+	//v0.16.27 pattern C: the plan is owned from creation; the failed-list
+	//unwind returns through RAII, the caller receives it already owned.
+	auto upPlan = std::make_unique<SnInvokeExpr>(new std::string(fnName),
 		std::move(params), *sn.Location());
-	if (!ResolveExpressionList(pPlan->Params()))
+	if (!ResolveExpressionList(upPlan->Params()))
 	{
-		UnwindTensorCallPlan(sn, *pPlan, unary);
-		delete pPlan;
+		UnwindTensorCallPlan(sn, *upPlan, unary);
 		return nullptr;
 	}
-	return pPlan;
+	return upPlan;
 }
 
 /*
@@ -333,8 +390,8 @@ bool ExprResolveAccessor::BindTensorCall(SnBinaryExpr &sn,
 	const bool scalarLeft = !lArr && rArr;
 	const char *fnName = TensorFnFor(op, unary ? false : scalarLeft);
 	const char *opName = OpSpelling(op);
-	auto candidates = m_Env.Registry().ModuleFunctions(
-		"tensor.kernel", fnName);
+	auto candidates = m_Env.Registry().ModuleFunctionsInPackage(
+		"tensor", fnName);
 	if (candidates.empty())
 	{
 		m_Env.Log(CLL_Error, sn.Location(),
@@ -344,8 +401,9 @@ bool ExprResolveAccessor::BindTensorCall(SnBinaryExpr &sn,
 		return true;
 	}
 
-	auto pPlan = BuildTensorCallPlan(sn, fnName, unary, scalarLeft);
-	if (!pPlan)
+	//v0.16.27 pattern C: the factory returns the plan already owned.
+	auto upPlan = BuildTensorCallPlan(sn, fnName, unary, scalarLeft);
+	if (!upPlan)
 	{
 		ConsumeInvalidTensorShape(sn);
 		return true;
@@ -354,39 +412,47 @@ bool ExprResolveAccessor::BindTensorCall(SnBinaryExpr &sn,
 	SnFunction *pCallee = nullptr;
 	std::vector<FormalBinding> bindings;
 	bool bAmbiguous = false;
-	auto match = MatchInvokeAgainst(*pPlan, candidates, pCallee,
+	auto match = MatchInvokeAgainst(*upPlan, candidates, pCallee,
 		bindings, bAmbiguous);
 	if (match != FFR_ExactMatch && match != FFR_ApproximateMatch)
 	{
 		m_Env.Log(CLL_Error, sn.Location(),
 			"operator '%s': no matching tensor primitive for the "
 			"operand kinds.", opName);
-		UnwindTensorCallPlan(sn, *pPlan, unary);
-		delete pPlan;
+		UnwindTensorCallPlan(sn, *upPlan, unary);
 		ConsumeInvalidTensorShape(sn);
 		return true;
 	}
 	if (match == FFR_ApproximateMatch)
-		FixupParamTypesWithBindings(*pPlan, bindings);
-	pPlan->SetBindings(std::move(bindings));
+		FixupParamTypesWithBindings(*upPlan, bindings);
+	upPlan->SetBindings(std::move(bindings));
 
 	sn.TensorCallee(pCallee);
-	sn.TensorCallPlan(std::unique_ptr<SnInvokeExpr>(pPlan));
+	sn.TensorCallPlan(std::move(upPlan));
 	//Result type = the callee's return row (the tensor element array).
 	sn.EvalDataType(pCallee->ReturnType()->EvalDataType());
 	sn.AddFlags(NF_TensorOp | NF_Resolved);
 	return true;
 }
 
-//A tensor-flagged binary lowers at codegen via its bound callee — a
-//flagged node WITHOUT the binding is the failure shape (classification
-//flagged it but the binding failed).
+//A tensor-flagged binary or fancy-read subscript lowers at codegen via
+//its bound callee — a flagged node WITHOUT the binding is the failure
+//shape (classification flagged it but the binding failed). The check
+//reads only flags, and a lowered node is childless (its call plan
+//adopted the operands) while the plan itself never carries NF_TensorOp
+//— so the children-only walk below can miss nothing.
 static bool TreeHasUnloweredTensorOp(SyntaxNode &node)
 {
 	if (node.Kind() == NK_BinaryExpr && node.ContainFlags(NF_TensorOp))
 	{
 		auto &bin = static_cast<SnBinaryExpr &>(node);
 		if (!bin.TensorCallee() || !bin.TensorCallPlan())
+			return true;
+	}
+	if (node.Kind() == NK_SubscriptExpr && node.ContainFlags(NF_TensorOp))
+	{
+		auto &sub = static_cast<SnSubscriptExpr &>(node);
+		if (!sub.TensorCallee() || !sub.TensorCallPlan())
 			return true;
 	}
 	for (auto &child : node.Children())

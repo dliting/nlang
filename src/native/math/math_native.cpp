@@ -225,9 +225,16 @@ void MathRandomi(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
         RaiseBase(h, "math.randomi: min is greater than max.");
     //Modulo bias exists for ranges not dividing 2^32; documented as
     //acceptable for a scripting PRNG (deterministic, no adapter).
-    uint32_t span = static_cast<uint32_t>(hi - lo) + 1u;
-    int32_t r = lo + static_cast<int32_t>(h->nextRandom(h) % span);
-    ReturnInt(ret, r);
+    //The span is computed in int64: (uint32)(hi-lo)+1 wrapped for the
+    //full range INT32_MIN..INT32_MAX (hi-lo overflows int32), the span
+    //became 0 and the modulo divided by zero (R-4). Max span is 2^32,
+    //so int64 holds it and lo + (r % span) stays inside [lo, hi] —
+    //both endpoints int32, the result fits by construction.
+    const int64_t span =
+        static_cast<int64_t>(hi) - static_cast<int64_t>(lo) + 1;
+    const int64_t r = static_cast<int64_t>(lo)
+        + static_cast<int64_t>(h->nextRandom(h) % static_cast<uint64_t>(span));
+    ReturnInt(ret, static_cast<int32_t>(r));
 }
 
 //--- CSPRNG bytes (OS entropy, independent of the VM-owned PRNG) ----------

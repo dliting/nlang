@@ -5,16 +5,16 @@ int main() {
     byte a = 100;
     byte b = 20;
     int s = a + b;
-    io.print(s);
+    io.printLine(s);
     byte c = (a + b) as byte;
-    io.print(c);
+    io.printLine(c);
     int i = 2147483647;
     uint u = 1;
     long l = i + u;
-    io.print(l);
+    io.printLine(l);
     long g = 5000000000;
     uint w = 5;
     long h = g + w;
-    io.print(h);
+    io.printLine(h);
     return 0;
 }

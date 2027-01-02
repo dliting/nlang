@@ -8,6 +8,7 @@
 #include <nlang/compiler/ModuleBuilder.h>
 #include <nlang/compiler/BuildEnvironment.h>
 #include <nlang/compiler/SnMisc.h>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -29,11 +30,74 @@ static CallReport checkCalls(const std::string& source, BuildParams& params,
     throw std::runtime_error("missing caller");
 }
 
+static void TestCrlfSourceAnalyzes(const std::string& stdlibDir) {
+    //R-7: AnalyzeSource hands the scanner raw bytes through
+    //OpenString, which skipped OpenFile's line-ending normalization —
+    //a CRLF source (the verifier reads source files itself, as does
+    //this test) failed with a syntax error at the first CR on every
+    //platform whose reads keep the bytes (Linux), while the same
+    //file compiled fine through OpenFile. The ingestion contract is
+    //one function on both scanner entries: in-memory text analyzes
+    //exactly like the same text compiled from a file.
+    const std::string crlf =
+        "int f(int a) { return a + 1; }\r\n"
+        "int main() { return f(2); }\r\n";
+    BuildParams params;
+    params.m_SourceFiles.push_back("crlf.n");
+    params.m_sOutputModule = "crlfcase";
+    params.m_sStdLibDir = stdlibDir;
+    ListCompileLogger logger;
+    ModuleBuilder builder(params, logger);
+    const bool ok = builder.AnalyzeSource(crlf);
+    if (!ok)
+        for (auto it = logger.cbegin(); it != logger.cend(); ++it)
+            std::cerr << "crlf: " << (*it)->FullMessage() << "\n";
+    CHECK(ok);
+}
+
+static void TestIndirectCallRejectsNotCrashes(const std::string& stdlibDir) {
+    //Call through a func-typed local: the callee expression resolves to
+    //no SnFunction and the callbacks map holds no lambda for it. Invoke
+    //must report the shape as unsupported — the default sweep walks every
+    //function (v0.16.32 sec2), so real corpus files hit this shape, and
+    //a null-callee dereference segfaulted the whole tool
+    //(examples/delegates_tour.n) instead of reporting 未能检查完.
+    const std::string source =
+        "using BinOp = func<int, int>;\n"
+        "int bar(int x) { return x + 1; }\n"
+        "int main() { BinOp g = bar; return g(1); }\n";
+    BuildParams params;
+    params.m_SourceFiles.push_back("indirect.n");
+    params.m_sOutputModule = "indirect";
+    params.m_sStdLibDir = stdlibDir;
+    ListCompileLogger logger;
+    ModuleBuilder builder(params, logger);
+    CHECK(builder.AnalyzeSource(source));
+    for (auto& member : builder.TreeRootView().Members())
+        if (member.Kind() == NK_Function && member.Name() == "main") {
+            const auto plan = Generate(static_cast<const SnFunction&>(member));
+            //First diagnostic wins: the assignment `g = bar` rejects
+            //(unknown callback target — a named function is not a lambda
+            //the model can inline) before the call site is reached. The
+            //Invoke null-callee guard beneath stays the crash fix for
+            //shapes that reach it (field/element calls); check_targets.py
+            //pins the whole delegates_tour end to end.
+            CHECK(plan.diagnostics.size() == 1);
+            CHECK(plan.diagnostics.at(0).message == "unknown callback target");
+            CHECK(plan.diagnostics.at(0).category == "unsupported_construct");
+            CHECK(plan.diagnostics.at(0).property == "statement");
+            return;
+        }
+    throw std::runtime_error("missing main");
+}
+
 int main(int argc, char** argv) {
     if (argc != 6) return 2;
     Runtime::StaticInit();
     TypeCastInfo::StaticInit();
     try {
+        TestCrlfSourceAnalyzes(argv[2]);
+        TestIndirectCallRejectsNotCrashes(argv[2]);
         std::ifstream file(argv[1]);
         std::string source((std::istreambuf_iterator<char>(file)), {});
         BuildParams params;
@@ -73,6 +137,54 @@ int main(int argc, char** argv) {
             CHECK(simulate(mode).entry.status == Status::Unknown);
         for (auto mode : {"garbage", "overflow"})
             CHECK(simulate(mode).goals.at(0).status == Status::ToolError);
+        {
+            //z3 prints model lists one pair per line, so the session must
+            //reassemble a whole s-expression before parsing: the model
+            //mode serves two pairs on two lines, and a line-framed read
+            //dies mid-model as ToolError instead of the counterexample.
+            const auto file = std::filesystem::path(argv[5]).parent_path()
+                / ("model" + tool.extension().string());
+            std::filesystem::copy_file(tool, file,
+                std::filesystem::copy_options::overwrite_existing);
+            const auto modeled = Verify(plans.at("pair"), SolverOptions{file});
+            CHECK(modeled.goals.at(0).status == Status::Counterexample);
+            CHECK(modeled.goals.at(0).values.size() == 2);
+        }
+        {
+            //0.17.0 solver session: one Verify call, one solver process.
+            //The protocol exe appends a "start" line per process launch
+            //when NLANG_SESSION_LOG is set. A verification of canRead
+            //(entry query, two goal queries, the range query) must launch
+            //exactly one solver; today every query launches its own, so
+            //the count is 4+ and this check fails — RED for the session
+            //transport (design §2).
+            const auto counter = std::filesystem::path(argv[5]).parent_path()
+                / ("counter" + tool.extension().string());
+            std::filesystem::copy_file(tool, counter,
+                std::filesystem::copy_options::overwrite_existing);
+            const auto log = std::filesystem::path(argv[5]).parent_path()
+                / "session_log.txt";
+            std::filesystem::remove(log);
+#if defined(_WIN32)
+            _putenv(("NLANG_SESSION_LOG=" + log.string()).c_str());
+#else
+            setenv("NLANG_SESSION_LOG", log.string().c_str(), 1);
+#endif
+            const auto counted = Verify(plans.at("canRead"),
+                SolverOptions{counter});
+            (void)counted;
+            int starts = 0;
+            std::string line;
+            std::ifstream logFile(log);
+            while (std::getline(logFile, line))
+                if (line == "start") ++starts;
+#if defined(_WIN32)
+            _putenv("NLANG_SESSION_LOG=");
+#else
+            unsetenv("NLANG_SESSION_LOG");
+#endif
+            CHECK(starts == 1);
+        }
         options.timeout = std::chrono::milliseconds(0);
         CHECK(Verify(good, options).entry.status == Status::Unknown);
         CHECK(!plans.at("accepted").diagnostics.empty());
@@ -150,7 +262,13 @@ int main(int argc, char** argv) {
         CHECK(contradiction.goals.at(0).status == Status::Counterexample);
         CHECK(contradiction.goals.at(1).status == Status::Counterexample);
         CHECK(contradiction.goals.at(2).status == Status::Unreachable);
-        CHECK(run("partial").entry.status == Status::Unsupported);
+        //Loops verify through their invariants now, and a never-taken
+        //loop is trivially proven, so a looped function answers as a
+        //normal verification instead of a whole-function Unsupported.
+        const auto partial = run("partial");
+        CHECK(partial.entry.status == Status::Feasible);
+        CHECK(partial.goals.size() == 1);
+        CHECK(partial.goals[0].status == Status::Proved);
         for (auto name : {"wide", "unsignedIdentity", "division"}) {
             auto check = run(name);
             CHECK(!check.goals.empty());

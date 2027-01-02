@@ -1,13 +1,13 @@
-// stdlib_io_print_multi — consecutive io.print calls each get their own
+// stdlib_io_print_multi — consecutive io.printLine calls each get their own
 // line; arguments may be literals or typed variables (string/int/float).
 import io;
 int main() {
     string s = "abc";
     int n = 7;
     float f = 0.5;
-    io.print(s);
-    io.print(n);
-    io.print(f);
-    io.print("secondline");
+    io.printLine(s);
+    io.printLine(n);
+    io.printLine(f);
+    io.printLine("secondline");
     return 0;
 }

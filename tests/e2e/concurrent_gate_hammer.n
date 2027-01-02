@@ -54,7 +54,7 @@ int main() {
     thread.join(d);
     int peakObserved = s.peak;
     int total = s.total;
-    io.print("peak inside the section: ${peakObserved} (limit 2), total: ${total}");
+    io.printLine("peak inside the section: ${peakObserved} (limit 2), total: ${total}");
     if (s.peak == 2 && s.total == 40000) {
         return 17;
     }

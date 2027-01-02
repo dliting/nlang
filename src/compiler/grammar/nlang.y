@@ -1,8 +1,8 @@
 /*bison version 3.8.2 */
 %require "3.0"
 %glr-parser
-%expect 41
-%expect-rr 67
+%expect 44
+%expect-rr 64
 %define api.pure
 %parse-param { nlang::ScriptParser &parser }
 %parse-param { yyscan_t yyscanner }
@@ -20,6 +20,28 @@ of the same nonterminal over the same input:
   its source range); primitive constraint keywords retain their diagnostic.
 The old LALR ledger below records the origins of these overlaps. */
 
+/*The 2026-12-26 eighth-merge re-measure (bison 3.8.2; the dev line's
+v0.16.1..v0.16.25 tree joined master wholesale) reads 44 shift/reduce +
+64 reduce/reduce: restoring the zero-argument direct-initialization
+arms trades the empty-ConcreteParamList reduce/reduce pairs of the
+TT_Identifier '(' states for shift/reduce splits of ')' against the
+empty FormalParamList (the formal-header reading those states keep),
+and the six KT_Is type-test arms take %dprec 3 like their KT_As
+twins, so the qualified target outranks the postfix '.'. */
+
+/*The 2026-12-24 v0.16.0 merge re-measure (bison 3.8.2) reads
+77 shift/reduce + 46 reduce/reduce. The two lines' shapes first
+joined at 79 s/r + 51 r/r (dev's 75/51 contract-bearing grammar plus
+the tensor line's 78/51); the four retired direct-initialization arms
+then took a dedicated RetiredInitArgList instead of ConcreteParamList.
+That argument list accepts the dotted spelling the module-scope state
+reduces to QualifiedType beside the bare-function header (the old
+arms could not, so `T name(a.b);` at module scope died on a bare
+syntax error before its retirement diagnostic), and it resolves the
+empty-list-vs-FormalParamList alternatives these arms used to share:
+-2 s/r and -5 r/r, no new conflict state of any other kind. The
+zero-argument shapes got explicit arms in the struct and class bodies
+(the removed epsilon no longer supplies them). */
 /*The 2026-12-24 re-measure (bison 3.8.2, the verification-line
 contract grammar invariant/decreases riding TT_Identifier) reads
 75 shift/reduce + 51 reduce/reduce; the record had stayed at the
@@ -186,6 +208,13 @@ struct TypeParamElem;
 #include "Utils.h"
 using namespace nlang;
 
+//v0.15.0.f2: the lexer's named-diagnosis channel (flex's extra data is
+//the ScriptScanner; see nlang.l's escape rule). The definition is a C++
+//function emitted with the lexer, whose extra-type return is
+//`ScriptScanner*` — the declaration must name that exact type or the
+//link fails on the mangled name.
+nlang::ScriptScanner* yyget_extra(void* yyscanner);
+
 //Rank cap at the single production point: compare the full comma
 //count before the uint8 truncation, so a 256+ comma literal cannot
 //wrap to a small rank. Both OT_BracketsND productions route through
@@ -246,6 +275,10 @@ static void RejectModuleVarModifiers(ScriptParser &parser, NodeBits flags,
 		parser.Log(CLL_Error, loc,
 			"The \"%s\" modifier is not allowed on module variables.",
 			NodeFlagInfo::NameOf(NF_Native));
+	if ((flags & NF_Override) != 0)
+		parser.Log(CLL_Error, loc,
+			"The \"%s\" modifier is not allowed on module variables.",
+			NodeFlagInfo::NameOf(NF_Override));
 }
 
 //0.13.10 lambda cover grammar (spec D9): the unified `( InnerList )`
@@ -379,6 +412,9 @@ static SnExpression* ParenGroupAsExpression(ScriptParser &parser,
 	{
 		parser.Log(CLL_Error, loc,
 			"empty parenthesized group is not an expression.");
+		//No elements to sweep on this path; free the shell before the
+		//placeholder takes over (v0.16.27 parse-lifetime settlement).
+		delete pParams;
 		return new SnLiteralExpr(*RnInt32::Instance(), 0, loc);
 	}
 	if (pParams->size() == 1 && (*pParams)[0].pValueExpr)
@@ -398,6 +434,48 @@ static SnExpression* ParenGroupAsExpression(ScriptParser &parser,
 		DisposeLambdaParam(param);
 	delete pParams;
 	return new SnLiteralExpr(*RnInt32::Instance(), 0, loc);
+}
+
+//Literal segments inside an interpolated string keep $$ pairs until
+//this point (the lexer only splits on a real ${ opener).
+static std::string InterpUnescapeDollar(const std::string &text)
+{
+	std::string out;
+	for (size_t i = 0; i < text.size(); ++i)
+	{
+		if (text[i] == '\x01')
+		{
+			out.push_back('$');
+			continue;
+		}
+		out.push_back(text[i]);
+		if (text[i] == '$' && i + 1 < text.size() && text[i + 1] == '$')
+			++i;
+	}
+	return out;
+}
+
+static SnExpression* InterpFirstPart(SnExpression *pExpr,
+	const ISourceLocation &loc)
+{
+	SnExpression *pEmpty = new SnLiteralExpr(*RnString::Instance(),
+		new std::string(""), loc);
+	return new SnBinaryExpr(SnBinaryExpr::OP_Add, pEmpty, pExpr, loc);
+}
+
+static SnExpression* InterpAppendPart(SnExpression *pBase,
+	SnExpression *pPart, const ISourceLocation &loc)
+{
+	return new SnBinaryExpr(SnBinaryExpr::OP_Add, pBase, pPart, loc);
+}
+
+static SnExpression* InterpLiteralPart(std::string *pText,
+	const ISourceLocation &loc)
+{
+	std::string sUnescaped = InterpUnescapeDollar(*pText);
+	delete pText;
+	return new SnLiteralExpr(*RnString::Instance(),
+		new std::string(sUnescaped), loc);
 }
 
 //Phase 9b: scan string literal content for ${identifier} interpolation.
@@ -442,36 +520,95 @@ static SnExpression* BuildStringExpr(
 				//Flush accumulated literal (if non-empty).
 				if (!lit.empty()) {
 					parts.push_back(new SnLiteralExpr(
-						*RnString::Instance(), new std::string(lit), loc));
+						*RnString::Instance(), new std::string(InterpUnescapeDollar(lit)), loc));
 					lit.clear();
 				}
-				//Find closing '}'
+				//Balanced scan for the closing '}'. Nested braces in the
+				//expression (struct/init literals) stay inside; string and
+				//char literals inside ${...} need the raw-text channel and
+				//are rejected with a named diagnostic for now.
 				size_t j = i + 2;
-				while (j < n && s[j] != '}') ++j;
-				if (j >= n) {
+				int depth = 1;
+				bool bBadInnerLiteral = false;
+				while (j < n)
+				{
+					const char ch = s[j];
+					if (ch == '"' || ch == '\'')
+					{
+						bBadInnerLiteral = true;
+						break;
+					}
+					if (ch == '{')
+						++depth;
+					else if (ch == '}')
+					{
+						--depth;
+						if (depth == 0)
+							break;
+					}
+					++j;
+				}
+				if (!bBadInnerLiteral && (j >= n || depth != 0))
+				{
 					parser.Log(CLL_Error, loc,
 						"unterminated interpolation: missing '}' in \"${...}\".");
-					//Free any parts already allocated before bailing.
 					for (auto* p : parts) delete p;
 					return new SnLiteralExpr(*RnString::Instance(),
 						new std::string(""), loc);
 				}
-				//Extract identifier text between ${ and }
-				std::string idName = s.substr(i + 2, j - i - 2);
-				if (idName.empty()) {
+				if (bBadInnerLiteral)
+				{
 					parser.Log(CLL_Error, loc,
-						"empty interpolation ${}: identifier required.");
-				} else if (!isValidIdent(idName)) {
-					parser.Log(CLL_Error, loc,
-						"invalid identifier \"%s\" in ${...}: "
-						"only ${name} supported (no expressions).",
-						idName.c_str());
-				} else {
-					//Undefined identifiers are not checked here; resolver
-					//reports "undefined identifier" later, preserving the
-					//expected error path.
-					parts.push_back(new SnIdentifierExpr(
-						new std::string(idName), loc));
+						"string and char literals inside ${...} are "
+						"not supported yet.");
+				}
+				else
+				{
+					std::string inner = s.substr(i + 2, j - i - 2);
+					bool bBlank = true;
+					for (char ch : inner)
+						if (!std::isspace(static_cast<unsigned char>(ch)))
+							bBlank = false;
+					if (bBlank)
+					{
+						parser.Log(CLL_Error, loc,
+							"empty interpolation ${}: expression required.");
+					}
+					else if (isValidIdent(inner))
+					{
+						parts.push_back(new SnIdentifierExpr(
+							new std::string(inner), loc));
+					}
+					else
+					{
+						std::vector<SnExpression*> args;
+						const bool bParsed =
+							ScriptParser::ParseExpressionFragment(
+								inner,
+								static_cast<const ScriptLocation&>(loc),
+								args);
+						if (!bParsed || args.size() != 1)
+						{
+							parser.Log(CLL_Error, loc,
+								"invalid interpolation expression in ${...}: %s",
+								inner.c_str());
+							for (auto* p : args) delete p;
+						}
+						else
+						{
+							SnExpression* pExpr = args[0];
+							const NodeKind k = pExpr->Kind();
+							if (k == NK_NamedArgExpr || k == NK_OutArgExpr
+								|| k == NK_InitListExpr)
+							{
+								parser.Log(CLL_Error, loc,
+									"invalid interpolation expression in ${...}.");
+								delete pExpr;
+							}
+							else
+								parts.push_back(pExpr);
+						}
+					}
 				}
 				i = j + 1;
 				continue;
@@ -483,7 +620,7 @@ static SnExpression* BuildStringExpr(
 	//Flush trailing literal.
 	if (!lit.empty()) {
 		parts.push_back(new SnLiteralExpr(
-			*RnString::Instance(), new std::string(lit), loc));
+			*RnString::Instance(), new std::string(InterpUnescapeDollar(lit)), loc));
 	}
 
 	//No interpolation parts (e.g., only invalid ${} that logged errors).
@@ -846,6 +983,38 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 
 %destructor { } <v_Char> <v_Int> <v_Long> <v_ULong> <v_Float> <v_Double>
 %destructor { } <v_NodeFlags> <v_AccessType>
+//v0.16.27 parse-lifetime settlement (design
+//docs/dev/deferred_settlement_v01627_design.md 3, family D): a
+//list-valued semantic value owns both its container and its elements
+//until a consuming action drains the elements into a node and deletes
+//the emptied shell. These overrides run where the parser DISCARDS a
+//value instead — abort cleanup, error recovery (yyrecoverSyntaxError)
+//and GLR alternative elimination — so they free the elements too; the
+//<*> fallback below would free only the container and orphan every
+//element. NULL IS A LEGAL VALUE for the optional-list spellings
+//(TypeParamsOpt / ImplementsOpt / ConstraintOpt empty arms), so every
+//element drain is null-guarded — `delete $$` alone was null-safe, a
+//range-for is not (parser_corpus pinned this: SEGV at the TypeParamsOpt
+//discard). The
+//struct-element containers drain member-wise, deleting only
+//parser-allocated slots (resolver-owned ones like
+//SnTypeConstraint::pTargetDecl are still null on every discard path,
+//so they are left alone). The two lists that hold no nodes at all
+//(v_pImportList of strings, v_pContracts of unique_ptr) stay on the
+// <*> line: plain container deletion is already exact for them.
+%destructor { if ($$) { for (auto *p : *$$) delete p; } delete $$; } <v_pUsingList> <v_pFormalParamList> <v_pExpressionList> <v_pStatementList> <v_pEnumMemberList> <v_pEnumMethodList> <v_pStructMemberList> <v_pClassMemberList> <v_pNameExprList> <v_pSyntaxNodeVec> <v_pCatchClauseList> <v_pCatchTypeList> <v_pCaseClauseList> <v_pFieldExprVec>
+%destructor { if ($$) { for (auto &e : *$$) { delete e.pKey; delete e.pValue; } } delete $$; } <v_pInitEntryList>
+%destructor { if ($$) { for (auto &e : *$$) { delete e.pType; delete e.pValueExpr; } } delete $$; } <v_pLambdaParamList>
+%destructor { if ($$) { for (auto &c : *$$) delete c.pTarget; } delete $$; } <v_pConstraintList>
+%destructor { if ($$) { for (auto &e : *$$) { for (auto &c : e.constraints) delete c.pTarget; } } delete $$; } <v_pTypeParamList>
+%destructor { if ($$) { for (auto &c : $$->constraints) delete c.pTarget; } delete $$; } <v_pTypeParamElem>
+//Single-struct values with owning member slots — the same member-wise
+//drain as their list forms above (pTargetDecl is resolver-owned and
+//null on every discard path, so it is left alone).
+%destructor { if ($$) delete $$->pTarget; delete $$; } <v_pTypeConstraint>
+%destructor { if ($$) { delete $$->pKey; delete $$->pValue; } delete $$; } <v_pInitEntry>
+%destructor { if ($$) { delete $$->pType; delete $$->pValueExpr; } delete $$; } <v_pLambdaParam>
+%destructor { if ($$) { for (auto &d : *$$) { delete d.pInitExpr; delete d.pArraySize; if (d.pCtorArgs) { for (auto *p : *d.pCtorArgs) delete p; delete d.pCtorArgs; } } } delete $$; } <v_pLocalDeclList>
 %destructor { delete $$; } <*>
 
 %printer { fprintf (yyoutput, "%d", $$); } <v_Int>
@@ -886,9 +1055,9 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 %type <v_pSyntaxNodeVec>		TopMemberList
 %type <v_pFormalParam>			FormalParam
 %type <v_pFormalParamList>		FormalParamList
-%type <v_pExpression>			Expression ParenthesesExpr LiteralExpr SubscriptExpr
-%type <v_pExpressionList>		ConcreteParamList SubscriptItemList
-%type <v_pExpression>			ConcreteParam BracedInitExpr SubscriptItem
+%type <v_pExpression>			Expression ParenthesesExpr LiteralExpr SubscriptExpr StringExpr InterpBody
+%type <v_pExpressionList>		ConcreteParamList RetiredInitArgList SubscriptItemList
+%type <v_pExpression>			ConcreteParam RetiredInitArg BracedInitExpr SubscriptItem
 %type <v_pExpression>			SliceItem SliceHead SliceStop SliceStepOpt SliceStep
 %type <v_pInitEntryList>		InitEntries InitEntryList
 %type <v_pInitEntry>			InitEntry
@@ -947,6 +1116,9 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 %token <v_Char>		TT_Char
 %token <v_pStr>		TT_Identifier
 %token <v_pStr>		TT_String /*Note: TT_String is not KT_String */
+%token <v_pStr>		TT_StringPiece
+%token				OT_InterpStart OT_InterpEnd
+%token <v_pStr>		OT_InterpStringEnd
 %token <v_Int>		TT_Int
 %token <v_Long>		TT_Long
 %token <v_ULong>	TT_ULong
@@ -960,6 +1132,7 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
   number range as keywords. */
 %token KT_Bool
 %token KT_As
+%token KT_Is
 %token KT_Assert
 %token KT_Break
 %token KT_Byte
@@ -1014,11 +1187,18 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 %token KT_Ushort
 %token KT_Using
 %token KT_Virtual
+%token KT_Override
 %token KT_Void
 %token KT_While
 %token KT_When
 
 /*double-character operator type */
+//v0.15.0.f3: the lexer swaps this token for '(' only when a class
+//body's `Type name (` cannot open a formal list (see
+//ScriptScanner::RetiredInitParenthesis); the member arm keyed on it
+//reports the retired direct-initialization spelling.
+%token OT_RetiredInitOpen
+
 %token OT_LSH
 %token OT_RSH
 %token OT_LSHS
@@ -1068,7 +1248,7 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 %left '|'
 %left '^'
 %left '&'
-%left OT_EQ OT_NE
+%left OT_EQ OT_NE KT_Is
 %left OT_GE '>' OT_LE '<'
 %left OT_RSH OT_LSH OT_GluedGt
 %left '-' '+'
@@ -1242,20 +1422,31 @@ Contracts: '@' TT_Identifier '(' Expression ')' {
 			} ;
 
 // At file scope the first constructor argument also starts a formal
-// parameter. Preserve the existing diagnostic when a qualified or
-// incomplete generic type reaches its delimiter without a parameter name.
+// parameter. The retirement carrier (Statement -> LocalDeclStmt's
+// LocalDeclList arm) finishes the same spellings, so the rejection arms
+// rank below it (dprec 2 < Statement's 3): every module-scope
+// direct-initialization shape both readings can finish reports the named
+// retirement diagnostic the manual and the top-level corpus rows pin
+// (v0.16.26 probes: the plain-type, dotted, bare-identifier and
+// incomplete-generic spellings all report it; err_top_level_rel_arg is
+// the pin that moved with them). The bare rejection survives where the
+// statement reading dies first - the closed generic-qualified
+// `a.b<int>` shape, whose comparison chain cannot close as an
+// expression, keeps it.
 RejectedFormal: QualifiedType { delete $1; }
               | IdentifierExpr '<' Type { delete $1; delete $3; } ;
 
-TopItem:    HeadType TT_Identifier '(' RejectedFormal ')' ';' %dprec 5 {
+TopItem:    HeadType TT_Identifier '(' RejectedFormal ')' ';' %dprec 2 {
                     parser.Log(CLL_Error, @5, "syntax error");
                     parser.Log(CLL_Error, @1, "Invalid statement.");
                     delete $1; delete $2; $$ = nullptr;
                 } |
-                HeadType TT_Identifier '(' RejectedFormal ',' ConcreteParamList ')' ';' %dprec 5 {
+                HeadType TT_Identifier '(' RejectedFormal ',' ConcreteParamList ')' ';' %dprec 2 {
                     parser.Log(CLL_Error, @5, "syntax error");
                     parser.Log(CLL_Error, @1, "Invalid statement.");
-                    delete $1; delete $2; delete $6; $$ = nullptr;
+                    delete $1; delete $2;
+                    for (auto *pExpr : *$6) delete pExpr;
+                    delete $6; $$ = nullptr;
                 } |
                 Contracts ClassDecl {
                         std::unique_ptr<SnFunction::ContractList> clauses($1);
@@ -1288,7 +1479,12 @@ TopItem:    HeadType TT_Identifier '(' RejectedFormal ')' ';' %dprec 5 {
 					//v0.13.13b D-1: a file-level variable declaration reads as a
 					//module variable (CompileUnit routes the field into the hidden
 					//module holder). The shape is the local-declaration statement's
-					//spelling; prefer module storage to script locals.
+					//spelling; prefer module storage to script locals. No
+					//parenthesized arm rides here, so the retired direct-init
+					//spellings never compete at this rule (v0.16.26 note: an
+					//earlier attempt raised this to 6 on the wrong theory that
+					//this rule carried them; the real ruling sits on the
+					//RejectedFormal arms above).
 					TopModuleVar %dprec 4 {
 						$$ = $1;
 					} |
@@ -1305,11 +1501,29 @@ TopItem:    HeadType TT_Identifier '(' RejectedFormal ')' ';' %dprec 5 {
 					KT_Const HeadType TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 						parser.Log(CLL_Error, @1,
 							"const is not allowed on functions; declare it without const.");
+						//This arm is the shape's only surviving parse, so
+						//it owns every RHS value; release them here — the
+						//parameter list's elements first, then its shell,
+						//the head expression and the name spelling
+						//(v0.16.27 parse-lifetime settlement).
+						delete $2;
+						delete $3;
+						for (auto *pParam : *$5)
+							delete pParam;
+						delete $5;
+						delete $7;
 						$$ = nullptr;
 					} |
 					KT_Const KT_Void TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 						parser.Log(CLL_Error, @1,
 							"const is not allowed on functions; declare it without const.");
+						//Same release as the HeadType arm above; $2 is
+						//the untyped KT_Void token, so it owns nothing.
+						delete $3;
+						for (auto *pParam : *$5)
+							delete pParam;
+						delete $5;
+						delete $7;
 						$$ = nullptr;
 					} ;
 
@@ -1697,6 +1911,12 @@ StatementList: StatementList LoopClauses WhileStmt {
                         $1->push_back($3);
                         $$ = $1;
                     } |
+                    StatementList LoopClauses ForStmt {
+                        std::unique_ptr<SnFunction::ContractList> clauses($2);
+                        for (auto &clause : *clauses) $1->push_back(clause.release());
+                        $1->push_back($3);
+                        $$ = $1;
+                    } |
                     StatementList '@' KT_Assert '(' Expression ')' ';' {
 						$1->push_back(new SnAssertStmt($5, @2, SnAssertStmt::Mode::Verify));
 						$$ = $1;
@@ -1937,10 +2157,12 @@ DeclLocalConst:	KT_Const HeadType '&' LocalDeclList ';' {
 
 LocalDeclList: LocalDeclList ',' TT_Identifier {
 						$1->push_back({*$3, nullptr});
+						delete $3;
 						$$ = $1;
 					} |
 					LocalDeclList ',' TT_Identifier '=' Expression {
 						$1->push_back({*$3, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					//0.10.7 D1: brace-init continuation `T a, b = {…};` —
@@ -1948,13 +2170,26 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					//(resolver-side inference, same as the first arm).
 					LocalDeclList ',' TT_Identifier '=' BracedInitExpr {
 						$1->push_back({*$3, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					//0.10.7 D1: direct-init continuation `T a, b(args);` —
 					//the ctor-arg payload rides the same slot as the first
 					//arm; the resolver dispatches per declarator.
-					LocalDeclList ',' TT_Identifier '(' ConcreteParamList ')' {
+					LocalDeclList ',' TT_Identifier '(' RetiredInitArgList ')' {
+						parser.Log(CLL_Error, @2,
+							"direct initialization is retired; write 'T name = T(args);'.");
 						$1->push_back({*$3, nullptr, $5, nullptr});
+						delete $3;
+						$$ = $1;
+					} |
+					//0.10.7 D1: zero-argument direct-init continuation
+					//`T a, b();` — explicit empty parens (0.9.15 reading).
+					LocalDeclList ',' TT_Identifier '(' ')' {
+						parser.Log(CLL_Error, @2,
+							"direct initialization is retired; write 'T name = T();'.");
+						$1->push_back({*$3, nullptr, new PtrList<SnExpression>(), nullptr});
+						delete $3;
 						$$ = $1;
 					} |
 					//0.10.7 D1: sized continuation `T a, b[n];` (and the
@@ -1962,10 +2197,12 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					//its own declarator — siblings keep the head type.
 					LocalDeclList ',' TT_Identifier '[' Expression ']' {
 						$1->push_back({*$3, nullptr, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					LocalDeclList ',' TT_Identifier '[' Expression ']' '=' Expression {
 						$1->push_back({*$3, $8, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					//0.10.7 D3: brace form on a sized continuation
@@ -1973,6 +2210,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					//form violation.
 					LocalDeclList ',' TT_Identifier '[' Expression ']' '=' BracedInitExpr {
 						$1->push_back({*$3, $8, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					//0.11.3: comma sizes on a continuation declarator
@@ -1987,6 +2225,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 							delete pExpr;
 						delete $7;
 						$1->push_back({*$3, nullptr, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					LocalDeclList ',' TT_Identifier '[' Expression
@@ -1999,6 +2238,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 							delete pExpr;
 						delete $7;
 						$1->push_back({*$3, $10, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					LocalDeclList ',' TT_Identifier '[' Expression
@@ -2011,11 +2251,13 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 							delete pExpr;
 						delete $7;
 						$1->push_back({*$3, $10, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					TT_Identifier '=' Expression {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $3});
+						delete $1;
 					} |
 					//0.9.0: bare brace declaration initializer — decomposed
 					//into the same AssignStmt as the Expression arm, and the
@@ -2023,14 +2265,29 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					TT_Identifier '=' BracedInitExpr {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $3});
+						delete $1;
 					} |
 					//0.9.0: direct-init declaration `T name(args);` — the
 					//resolver decomposes it into the same tree as
 					//`T name = new T(args);`. Single declarator only: the
 					//ctor-arg payload attaches to this arm alone.
-					TT_Identifier '(' ConcreteParamList ')' {
+					TT_Identifier '(' RetiredInitArgList ')' {
+						parser.Log(CLL_Error, @2,
+							"direct initialization is retired; write 'T name = T(args);'.");
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr, $3, nullptr});
+						delete $1;
+					} |
+					//0.9.15: zero-argument direct-init `T name();` — the
+					//explicit empty-parens arms make ')' a shift instead of
+					//the double-epsilon reduce that forced the function
+					//header reading; the token after ')' decides.
+					TT_Identifier '(' ')' {
+						parser.Log(CLL_Error, @2,
+							"direct initialization is retired; write 'T name = T();'.");
+						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
+						$$->push_back({*$1, nullptr, new PtrList<SnExpression>(), nullptr});
+						delete $1;
 					} |
 					//0.9.0: C-style sized array declaration `T name[n];`
 					//(and the partial-init form `T name[n] = [e1, e2];`).
@@ -2041,10 +2298,12 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					TT_Identifier '[' Expression ']' {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr, nullptr, $3});
+						delete $1;
 					} |
 					TT_Identifier '[' Expression ']' '=' Expression {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $6, nullptr, $3});
+						delete $1;
 					} |
 					//0.10.7 D3: the brace form parses so the resolver can
 					//name the form violation (array initializers keep the
@@ -2052,6 +2311,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					TT_Identifier '[' Expression ']' '=' BracedInitExpr {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $6, nullptr, $3});
+						delete $1;
 					} |
 					//0.11.3: comma sizes parse so the parser can name the
 					//C-style form and point at the creation twin. The first
@@ -2070,6 +2330,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 						delete $5;
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr, nullptr, $3});
+						delete $1;
 					} |
 					TT_Identifier '[' Expression ',' ConcreteParamList ']'
 					'=' Expression {
@@ -2082,6 +2343,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 						delete $5;
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $8, nullptr, $3});
+						delete $1;
 					} |
 					TT_Identifier '[' Expression ',' ConcreteParamList ']'
 					'=' BracedInitExpr {
@@ -2094,10 +2356,12 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 						delete $5;
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $8, nullptr, $3});
+						delete $1;
 					} |
 					TT_Identifier {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr});
+						delete $1;
 					} ;
 
 /*
@@ -2267,6 +2531,9 @@ CatchClause: KT_Catch '(' CatchTypeList TT_Identifier ')' WhenClauseOpt Statemen
 					$$ = new SnCatchClause(*$3, *$4,
 						WrapBodyParagraph($7, @7), $6, @1);
 					delete $3;
+					//The variable name was copied into the clause's
+					//by-value member; the token spelling dies here.
+					delete $4;
 				} ;
 
 CatchTypeList: Type {
@@ -2309,6 +2576,10 @@ resolver).
 */
 SuperCallStmt: KT_Super '(' ConcreteParamList ')' ';' {
 					$$ = new SnSuperCallStmt(*$3, @1);
+					//The statement adopted every argument as a
+					//child; the grammar-owned list shell dies
+					//here (v0.16.27 parse-lifetime settlement).
+					delete $3;
 				} ;
 
 /*
@@ -2423,12 +2694,20 @@ Iterates Array / List<T> / Dict<K,V> (keys).
 */
 ForeachStmt:	KT_Foreach '(' TypeRef TT_Identifier KT_In Expression ')' Statement {
 					$$ = new SnForeachStmt($3, *$4, $6, WrapBodyParagraph($8, @8), @1);
+					//The loop variable name was copied into the
+					//statement's by-value member; free the token
+					//spelling (v0.16.27 parse-lifetime settlement).
+					delete $4;
 				} |
 				//0.9.13 B1: bare brace source for foreach.
 				//v0.13.9 phase 3: TypeRef — `foreach (int& v in xs)` marks
 				//the element binding as a reference.
 				KT_Foreach '(' TypeRef TT_Identifier KT_In BracedInitExpr ')' Statement {
 					$$ = new SnForeachStmt($3, *$4, $6, WrapBodyParagraph($8, @8), @1);
+					//The loop variable name was copied into the
+					//statement's by-value member; free the token
+					//spelling (v0.16.27 parse-lifetime settlement).
+					delete $4;
 				} ;
 
 /*
@@ -2671,6 +2950,25 @@ StructField:	Type TT_Identifier ';' {
 				} |
 				AccessTypeNonEmpty Type TT_Identifier '=' Expression ';' {
 					$$ = new SnStructField($2, $3, $1, @1, $5);
+				} |
+				//v0.15.0.f2: the retired direct-initialization spelling
+				//inside a struct body (`Vec p(base.x);`) — the type name
+				//precedes the declarator here, so the shape is not a
+				//constructor and would otherwise dead-end as a bare syntax
+				//error. Parse it and report the retirement by name; the
+				//field keeps the declaration shape so later passes run.
+				Type TT_Identifier '(' RetiredInitArgList ')' ';' {
+					parser.Log(CLL_Error, @2,
+						"direct initialization is retired; write 'T name = T(args);'.");
+					$$ = new SnStructField($1, $2, FA_Default, @1);
+					for (auto* pExpr : *$4)
+						delete pExpr;
+					delete $4;
+				} |
+				Type TT_Identifier '(' ')' ';' {
+					parser.Log(CLL_Error, @2,
+						"direct initialization is retired; write 'T name = T();'.");
+					$$ = new SnStructField($1, $2, FA_Default, @1);
 				} ;
 
 //0.9.11 D2: struct constructor spelling -- no return type, the same
@@ -2733,8 +3031,14 @@ ClassDecl:	AccessTypeNonEmpty ClassDeclCore {
 ClassDeclCore:	KT_Class TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' ClassMemberList '}' {
 					auto* pClass = new SnClassDecl($2, $4, $7, @1);
 					if ($5)
+					{
 						for (auto *pNode : *$5)
 							pClass->AddImplementsName(pNode);
+						//The name expressions were adopted as children;
+						//the grammar-owned list shell dies here
+						//(v0.16.27 parse-lifetime settlement).
+						delete $5;
+					}
 					ApplyTypeParams(pClass, $3);
 					$$ = pClass;
 				} |
@@ -2745,8 +3049,14 @@ ClassDeclCore:	KT_Class TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOp
 KT_Class	TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' '}' {
 					auto* pClass = new SnClassDecl($2, $4, new PtrList<SnField>(), @1);
 					if ($5)
+					{
 						for (auto *pNode : *$5)
 							pClass->AddImplementsName(pNode);
+						//The name expressions were adopted as children;
+						//the grammar-owned list shell dies here
+						//(v0.16.27 parse-lifetime settlement).
+						delete $5;
+					}
 					ApplyTypeParams(pClass, $3);
 					$$ = pClass;
 				} |
@@ -2756,8 +3066,12 @@ KT_Class	TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' '}' {
 			KT_Const KT_Class TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' ClassMemberList '}' {
 					auto* pClass = new SnClassDecl($3, $5, $8, @2);
 					if ($6)
+					{
 						for (auto *pNode : *$6)
 							pClass->AddImplementsName(pNode);
+						//Same shell release as the non-const arm above.
+						delete $6;
+					}
 					ApplyTypeParams(pClass, $4);
 					pClass->SetConstAggregate();
 					$$ = pClass;
@@ -2765,8 +3079,12 @@ KT_Class	TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' '}' {
 			KT_Const KT_Class TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' '}' {
 					auto* pClass = new SnClassDecl($3, $5, new PtrList<SnField>(), @2);
 					if ($6)
+					{
 						for (auto *pNode : *$6)
 							pClass->AddImplementsName(pNode);
+						//Same shell release as the non-const arm above.
+						delete $6;
+					}
 					ApplyTypeParams(pClass, $4);
 					pClass->SetConstAggregate();
 					$$ = pClass;
@@ -3425,6 +3743,25 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 					$$ = func;
 				} |
 
+				//v0.15.0.f3: the retired direct-initialization spelling in
+				//a class body (`Vec p(base.x);`). The lexer's two-token
+				//probe only substitutes the token for shapes that cannot be
+				//a formal list, so this arm is the sole shift on it and the
+				//conflict ledger stays at 78/51.
+				AccessType Type TT_Identifier OT_RetiredInitOpen
+					RetiredInitArgList ')' ';' {
+					parser.Log(CLL_Error, @2,
+						"direct initialization is retired; write 'T name = T(args);'.");
+					$$ = new SnClassField($2, $3, $1, @1);
+					for (auto* pExpr : *$5)
+						delete pExpr;
+					delete $5;
+				} |
+				AccessType Type TT_Identifier OT_RetiredInitOpen ')' ';' {
+					parser.Log(CLL_Error, @2,
+						"direct initialization is retired; write 'T name = T();'.");
+					$$ = new SnClassField($2, $3, $1, @1);
+				} |
 				AccessType Type TT_Identifier ';' {
 					$$ = new SnClassField($2, $3, $1, @1);
 				} |
@@ -3481,6 +3818,7 @@ FunctionBodyOrSemi:	Paragraph { $$ = $1; } |
 NodeFlag:	KT_Const 		{ $$ = NF_Const;    	} |
 				KT_Static       { $$ = NF_Static;       } |
 				KT_Virtual      { $$ = NF_Virtual;      } |
+				KT_Override     { $$ = NF_Override;     } |
 				KT_Native       { $$ = NF_Native;       } ;
 
 AccessType:	KT_Private  	{ $$ = FA_Private;      } |
@@ -4239,6 +4577,22 @@ Expression:	ParenthesesExpr	%dprec 2 { $$ = $1; } |
 				'!' Expression					{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_LogicalNot, $2, @1); } |
 				'~' Expression					{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_BitNot, $2, @1); } |
 				Expression KT_As TypeName		%dprec 3 { $$ = new SnAsExpr($1, $3, @2); } |
+				//v0.14.31: `expr is Type` — a type test in bool position.
+				//The node reuses SnAsExpr's operand/target slots under the
+				//type-test flag; the resolver classifies it as bool.
+				Expression KT_Is TypeName		%dprec 3 { $$ = new SnAsExpr($1, $3, @2, true); } |
+				Expression KT_Is AsGenericTarget %dprec 3
+					{ $$ = new SnAsExpr($1, $3, @2, true); } |
+				Expression KT_Is TypeName OT_Brackets %dprec 3
+					{ $$ = new SnAsExpr($1, new SnArrayTypeExpr($3, @4), @2, true); } |
+				Expression KT_Is TypeName OT_BracketsND %dprec 3
+					{ $$ = new SnAsExpr($1,
+						MakeArrayTypeND($3, @4, $4, parser), @2, true); } |
+				Expression KT_Is AsGenericTarget OT_Brackets %dprec 3
+					{ $$ = new SnAsExpr($1, new SnArrayTypeExpr($3, @4), @2, true); } |
+				Expression KT_Is AsGenericTarget OT_BracketsND %dprec 3
+					{ $$ = new SnAsExpr($1,
+						MakeArrayTypeND($3, @4, $4, parser), @2, true); } |
 				//v0.13.15 Task 11: the as-target gains the func spellings —
 				//`o as func<int, int>` binds the target signature into the
 				//TypeDesc constant pool (OP_CheckCastFunc). The keyword is
@@ -4506,7 +4860,43 @@ LiteralExpr:	TT_Int		{ $$ = new SnLiteralExpr(*RnInt32::Instance(),	$1,	@1);	} |
 					TT_Char		{ $$ = new SnLiteralExpr(*RnChar::Instance(),	$1,	@1);	} |
 					KT_True		{ $$ = new SnLiteralExpr(*RnBool::Instance(),	1,	@1);	} |
 					KT_False	{ $$ = new SnLiteralExpr(*RnBool::Instance(),	0,	@1);	} |
-					TT_String 	{ $$ = BuildStringExpr($1, @1, parser);	} ;
+					StringExpr	{ $$ = $1; } ;
+
+StringExpr:	TT_String 	{ $$ = BuildStringExpr($1, @1, parser); } |
+					InterpBody OT_InterpStringEnd {
+						SnExpression *pBody = $1;
+						if ($2 != nullptr && !$2->empty())
+							pBody = InterpAppendPart(pBody,
+								InterpLiteralPart($2, @2), @2);
+						else
+							delete $2;
+						$$ = pBody;
+					} |
+					OT_InterpStart OT_InterpEnd {
+						parser.Log(CLL_Error, @1,
+							"empty interpolation ${}: expression required.");
+						$$ = new SnLiteralExpr(*RnString::Instance(),
+							new std::string(""), @1);
+					} ;
+
+InterpBody:	TT_StringPiece {
+						$$ = InterpLiteralPart($1, @1);
+					} |
+					OT_InterpStart Expression OT_InterpEnd {
+						$$ = InterpFirstPart($2, @1);
+					} |
+					InterpBody TT_StringPiece {
+						$$ = InterpAppendPart($1,
+							InterpLiteralPart($2, @2), @2);
+					} |
+					InterpBody OT_InterpStart Expression OT_InterpEnd {
+						$$ = InterpAppendPart($1, $3, @2);
+					} |
+					InterpBody OT_InterpStart OT_InterpEnd {
+						parser.Log(CLL_Error, @2,
+							"empty interpolation ${}: expression required.");
+						$$ = $1;
+					} ;
 
 InvokeExpr:	TT_Identifier '(' ConcreteParamList ')' {
 					$$ = new SnInvokeExpr($1, $3, @1);
@@ -4730,13 +5120,56 @@ ConcreteParam:	TT_Identifier '=' BracedInitExpr {
 						$$ = $1;
 					} ;
 
+//The retired direct-initialization arms parse their payload with a wider
+//argument nonterminal than InvokeExpr's. The dotted spelling is the one
+//shape both readings can complete - `a.b` reaches RetiredInitArg as a
+//member-expression ConcreteParam AND as a QualifiedType - so the GLR
+//merge at RetiredInitArg needs a dynamic-precedence ruling: the value
+//(member) reading outranks the qualified-type one, because the payload
+//feeds the resolver's `T name = T(args);` decomposition and the type
+//reading only ever rides alongside it (every state that consumes this
+//list keeps the full expression continuations). The type arm still
+//carries the shapes the value reading cannot finish: the generic-qualified
+//`a.b<int>` (a comparison chain, not an expression, once closed) and the
+//module-scope state beside the bare-function header, where a dotted
+//spelling reduces to QualifiedType only.
+RetiredInitArg:	ConcreteParam %dprec 2 {
+					$$ = $1;
+				} |
+				QualifiedType %dprec 1 {
+					$$ = $1;
+				} ;
+
+RetiredInitArgList:	RetiredInitArgList ',' RetiredInitArg {
+						$1->push_back($3);
+						$$ = $1;
+					} |
+					RetiredInitArg {
+						$$ = new PtrList<SnExpression>();
+						$$->push_back($1);
+					} ;
+
 %%
 
-void yyerror(YYLTYPE *pLoc, nlang::ScriptParser &parser, yyscan_t, const char *szFmt, ...)
+void yyerror(YYLTYPE *pLoc, nlang::ScriptParser &parser, yyscan_t yyscanner, const char *szFmt, ...)
 {
+    NLANG_ASSERT(pLoc);
+    //A TT_Error token may carry a named sentence (the `\${` escape);
+    //it replaces the bare "syntax error" for that token.
+    auto* pScanner = static_cast<nlang::ScriptScanner*>(
+        yyget_extra(yyscanner));
+    std::string pending = pScanner ? pScanner->TakePendingLexError()
+                                   : std::string();
+    if (!pending.empty()) {
+        //Master's form passed the YYLTYPE pointer straight to Env().Log,
+        //which assumed YYLTYPE was ScriptLocation itself; the GLR span type
+        //binds through ParserSpan's ScriptLocation conversion instead, so
+        //the diagnostic rides ScriptParser::Log like every grammar arm.
+        parser.Log(CLL_Error, *pLoc, "%s", pending.c_str());
+        return;
+    }
     va_list ap;
     va_start(ap, szFmt);
-	NLANG_ASSERT(pLoc);
     parser.Env().VLog(CLL_Error, *pLoc, szFmt, ap);
     va_end(ap);
 }

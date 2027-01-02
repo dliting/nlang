@@ -131,7 +131,7 @@ class HttpPool {
         }
         m_total = m_total - 1;
         m_mu.unlock();
-        conn.close();
+        conn.abort();
     }
 
     public void close() {

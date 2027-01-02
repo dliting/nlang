@@ -172,6 +172,14 @@ void ModuleRegistry::Reset()
 	m_upSyntheticBuiltins = std::make_unique<SyntheticBuiltinRegistry>();
 }
 
+//v0.16.29 de-singleton: the attached tree's root (AttachTree). Null
+//with no tree attached — the standalone-registry shape keeps the
+//callers' null short circuits exactly as before.
+SnNamespace *ModuleRegistry::TreeRoot() const
+{
+	return m_pTree ? m_pTree->Root() : nullptr;
+}
+
 //The path is carried by no other entry (ModuleFunctions and
 //FindModuleType return the first entry matching a path): discovery
 //queues a module path once, and never for a name a compiled-in unit
@@ -340,7 +348,7 @@ std::vector<SnFunction*> ModuleRegistry::CompiledInFunctions(
 	uint32_t moduleIndex, const std::string& calleeName) const
 {
 	std::vector<SnFunction*> owned;
-	SnNamespace* pRoot = TheAST().Root();
+	SnNamespace* pRoot = TreeRoot();
 	if (pRoot == nullptr)
 		return owned;
 	//Library units and project modules are the same kind of unit now:
@@ -384,6 +392,7 @@ std::vector<SnFunction*> ModuleRegistry::ModuleFunctions(
 	return std::vector<SnFunction*>{};
 }
 
+
 namespace {
 
 //The source-level declarations a `path.Type` reference can bind.
@@ -419,7 +428,7 @@ SnField* ModuleRegistry::FindModuleType(const std::string& path,
 
 		//Every member sits on root (phase 5 removed the shell syntax); the
 		//unit's identity is the owner tag, not any container.
-		SnNamespace* pRoot = TheAST().Root();
+		SnNamespace* pRoot = TreeRoot();
 		if (pRoot == nullptr)
 			return nullptr;
 

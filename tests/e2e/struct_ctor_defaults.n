@@ -4,9 +4,9 @@ struct Point {
     public Point(int a, int b = 7) { x = a; y = b; }
 }
 int main() {
-    Point p(2);
+    Point p = Point(2);
     if (p.x != 2 || p.y != 7) return 1;
-    Point q(2, 3);
+    Point q = Point(2, 3);
     if (q.y != 3) return 2;
     return 0;
 }

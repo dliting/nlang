@@ -49,7 +49,8 @@ bool ExprResolveAccessor::RejectAbstractInstantiation(
 	const SnClassDecl &cls, const ISourceLocation *pLoc)
 {
 	std::vector<const SnFunction*> abstractObligations;
-	cls.CollectAbstractObligations(abstractObligations);
+	cls.CollectAbstractObligations(abstractObligations,
+		&m_Env.Registry().DeclaredGenerics());
 	if (abstractObligations.empty())
 		return false;
 	m_Env.Log(CLL_Error, pLoc,

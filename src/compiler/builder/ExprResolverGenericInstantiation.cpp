@@ -413,21 +413,29 @@ SnFieldExpr* ExprResolveAccessor::SubstituteGenericTypeExpr(
 	SnGenericTypeExpr& gen, const std::vector<SnField*>& typeArgs,
 	const SyntaxNode& windowTemplate)
 {
-	auto* pBaseCopy = SubstituteTypeExpr(*gen.Base(), typeArgs,
-		windowTemplate);
-	if (!pBaseCopy)
+	//v0.16.27 pattern B: hold every partial result uniquely — a failed
+	//argument substitution frees the base and the earlier copies through
+	//RAII (they used to orphan on the early return). The raw-vector
+	//assembly feeding the ctor is the tolerated allocation-only window.
+	auto upBaseCopy = std::unique_ptr<SnFieldExpr>(
+		SubstituteTypeExpr(*gen.Base(), typeArgs, windowTemplate));
+	if (!upBaseCopy)
 		return nullptr;
-	auto* pArgs = new std::vector<SnFieldExpr*>;
+	std::vector<std::unique_ptr<SnFieldExpr>> upArgCopies;
 	for (auto* pArg : gen.TypeArgs())
 	{
-		auto* pArgCopy = SubstituteTypeExpr(*pArg, typeArgs,
-			windowTemplate);
-		if (!pArgCopy)
+		auto upArgCopy = std::unique_ptr<SnFieldExpr>(
+			SubstituteTypeExpr(*pArg, typeArgs, windowTemplate));
+		if (!upArgCopy)
 			return nullptr;
-		pArgs->push_back(pArgCopy);
+		upArgCopies.push_back(std::move(upArgCopy));
 	}
-	auto* pCopy = new SnGenericTypeExpr(pBaseCopy, pArgs,
-		*gen.Location());
+	auto upArgs = std::make_unique<std::vector<SnFieldExpr*>>();
+	upArgs->reserve(upArgCopies.size());
+	for (auto& upArg : upArgCopies)
+		upArgs->push_back(upArg.release());
+	auto* pCopy = new SnGenericTypeExpr(upBaseCopy.release(),
+		upArgs.release(), *gen.Location());
 	if (gen.IsResolved())
 		SubstituteResolvedGenericType(*pCopy, gen);
 	return pCopy;

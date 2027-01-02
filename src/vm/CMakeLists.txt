@@ -30,6 +30,7 @@ add_library(nlang_vm
     VmExecutorOpsBit.cpp
     VmExecutorOpsControl.cpp
     VmExecutorOpsCalls.cpp
+    VmExecutorSignatureLookup.cpp
     VmExecutorOpsDefer.cpp
     VmExecutorOpsUnwind.cpp
     VmExecutorOpsStrings.cpp
@@ -53,11 +54,13 @@ add_library(nlang_vm
     VmExecutorGCSweep.cpp
     VmExecutorGCMarks.cpp
     VmExecutorAlloc.cpp
+    VmExecutorDeviceArray.cpp
     VmClassLayout.cpp
     VmStaticSlots.cpp
     VmDefaultMaterializer.cpp
     VmExecutorContainers.cpp
     VmExecutorFormat.cpp
+    VmExecutorFormatArray.cpp
     VmExecutorIntrinsics.cpp
     VmExecutorNativeHost.cpp
     VmExecutorNativeHostText.cpp

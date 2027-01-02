@@ -11,13 +11,13 @@ interface IShape {
 class Square implements IShape {
     public int side;
     public Square(int s) { side = s; }
-    public int area() { return side * side; }
+    public override int area() { return side * side; }
 }
 class Rect implements IShape {
     public int w;
     public int h;
     public Rect(int a, int b) { w = a; h = b; }
-    public int area() { return w * h; }
+    public override int area() { return w * h; }
 }
 class Bag<T> {
     public T first;

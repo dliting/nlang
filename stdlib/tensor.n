@@ -25,6 +25,7 @@
 // the base Exception.
 
 import tensor.kernel;
+import tensor.index;
 
 //--- creation (public overloads over internal per-kind natives) ---------------
 
@@ -76,21 +77,6 @@ double[] arange(double start, double stop, double step) {
 }
 
 
-
-//--- unary elementwise (float/double; integers have no exp semantics) ---------
-
-
-
-
-
-
-
-
-
-
-
-
-
 // Whole-array random fill: dims-shaped array, each element drawn
 // uniformly from [low, high) in row-major order. The draws ride the
 // host PRNG — the same seeded stream math.random reads — so a seeded
@@ -103,37 +89,17 @@ Array<double> uniform(int[] dims, double low, double high) {
     return uniformD(dims, low, high);
 }
 
-
+// Reseed the global random engine the creation family draws from
+// (uniform and friends). The engine starts from an arbitrary seed
+// each run; after seed(s) the whole draw sequence — main-stream and
+// per-stream windows alike — replays identically on every run, so a
+// seeded program is reproducible. Negative seeds raise.
+native void seed(int s);
 
 //arange(n): 0..n-1 step 1 — the index-array spelling.
 Array<int> arange(int n) {
     return arangeI(0, n, 1);
 }
-
-
-
-//--- clamp (elementwise bound; the clamp pair shares names with the
-//--- reductions and is arity-dispatched) ---------------------------------------
-
-
-
-//--- reductions (same-name overloads; runtime element-kind dispatch) -----------
-// Rank-generic: one unannotated declaration covers every rank; the
-// payload is flattened in row-major order.
-
-
-
-
-
-
-//--- matrix family --------------------------------------------------------------
-
-
-
-
-
-
-
 
 //--- plain-NLang layer: the small neural-net composition the kernels
 //--- above are built for. float and double overloads; integers have no

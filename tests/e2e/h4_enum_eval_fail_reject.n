@@ -1,0 +1,11 @@
+// Evaluation failure (division by zero, out-of-int32 result) is the
+// same named constant-expression rejection: fail closed, one message.
+enum Div {
+    A = 1 / 0
+}
+enum Wide {
+    A = 2147483647 + 1
+}
+int main() {
+    return 0;
+}

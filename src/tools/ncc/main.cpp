@@ -23,11 +23,13 @@
 #ifdef _WIN32
 #include <crtdbg.h>
 #endif
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "nlang/common/LibrarySearchPath.h"
 #include "nlang/core/CompiledModule.h"
@@ -122,7 +124,16 @@ int main(int argc, char* argv[]) {
 
     const auto exePath = CompilerPath();
     std::string command = argv[1];
-    if (command == "--verify" || command == "--verification-index" || command == "--verification-preview") {
+    //The verification modes may sit anywhere on the command line: the
+    //project spelling puts -p first (ncc -p x.nproj --verify), the same
+    //flag-order freedom the compile parse already grants. A stray flag
+    //on a compile command still fails loudly in the compile parse.
+    const auto verifyMode = std::any_of(argv + 1, argv + argc, [](const char* a) {
+        const std::string_view view(a);
+        return view == "--verify" || view == "--verification-index"
+            || view == "--verification-preview";
+    });
+    if (verifyMode) {
         const auto result = nlang::VerifyCommand(argc, argv,
             langservice::FindStdLibDir(exePath.parent_path().string()));
 #ifdef _WIN32
@@ -444,7 +455,7 @@ int main(int argc, char* argv[]) {
         const NcuLoader::Result loaded =
             NcuLoader::LoadClosure(outputFile, loaderOpts);
         for (const auto& cacheDir : loaded.nativeCacheDirs)
-            executor.AddNativeSearchDir(cacheDir);
+            executor.AddPinnedNativeSearchDir(cacheDir);
         mod = NcuLinker::Link(loaded.units, loaded.entryKey);
         int result = executor.Execute(mod);
         //On Windows, static destructors from Runtime::StaticInit() can

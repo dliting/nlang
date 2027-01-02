@@ -1,0 +1,16 @@
+// The retired direct-initialization spelling inside a class body reports
+// the retirement by name (the scanner's two-token probe routes the shape
+// to a dedicated member arm).
+class Vec {
+    public int v;
+    public Vec(int x) { v = x; }
+}
+class Base {
+    public int x;
+}
+class Holder {
+    Vec p(Base.x);
+}
+int main() {
+    return 0;
+}

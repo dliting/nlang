@@ -119,7 +119,7 @@ void test_window_yield_suspends()
         "import thread;\n"
         "import io;\n"
         "class Slow {\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        thread.yield();\n"
         "        return \"slow-ok\";\n"
         "    }\n"
@@ -482,7 +482,7 @@ void test_semaphore_acquire_in_tostring_suspends()
         "import io;\n"
         "class C {\n"
         "    public Semaphore s;\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        s.acquire();\n"
         "        return \"x\";\n"
         "    }\n"
@@ -818,7 +818,7 @@ void test_atomic_nested_eval_legal()
         "import io;\n"
         "class Box {\n"
         "    public AtomicInt a;\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        a.store(7);\n"
         "        if (a.load() != 7) return \"bad\";\n"
         "        return \"ok\";\n"
@@ -886,7 +886,7 @@ void test_thread_probe_running_and_failed()
         "        io.write(\"early-fail\");\n"
         "        return 1;\n"
         "    }\n"
-        "    Exception early = thread.failure(t);\n"
+        "    Exception early = thread.getFailure(t);\n"
         "    if (early != null) {\n"
         "        io.write(\"early-exc\");\n"
         "        return 1;\n"
@@ -900,9 +900,9 @@ void test_thread_probe_running_and_failed()
         "        io.write(\"never-failed\");\n"
         "        return 1;\n"
         "    }\n"
-        "    Exception e1 = thread.failure(t);\n"
+        "    Exception e1 = thread.getFailure(t);\n"
         "    io.write(e1.message);\n"
-        "    Exception e2 = thread.failure(t);\n"
+        "    Exception e2 = thread.getFailure(t);\n"
         "    io.write(\"|\");\n"
         "    io.write(e2.message);\n"
         "    try {\n"
@@ -943,7 +943,7 @@ void test_thread_probe_clean_finish()
         "        io.write(\"false-positive\");\n"
         "        return 1;\n"
         "    }\n"
-        "    Exception e = thread.failure(t);\n"
+        "    Exception e = thread.getFailure(t);\n"
         "    if (e != null) {\n"
         "        io.write(\"phantom-failure\");\n"
         "        return 1;\n"
@@ -959,7 +959,7 @@ void test_thread_probe_clean_finish()
     PASS();
 }
 
-//P2-2: retrieving the failure through thread.failure() counts as
+//P2-2: retrieving the failure through thread.getFailure() counts as
 //observation — the run-end "never joined" report disappears. The
 //control run (nobody joins, nobody retrieves) still reports on stderr.
 void test_thread_probe_suppresses_unobserved_warning()
@@ -980,7 +980,7 @@ void test_thread_probe_suppresses_unobserved_warning()
     const std::string tail =
         "    return 0;\n"
         "}\n";
-    const std::string retrieve = "    Exception e = thread.failure(t);\n";
+    const std::string retrieve = "    Exception e = thread.getFailure(t);\n";
     const std::string noop = "    thread.yield();\n";
     for (int arm = 0; arm < 2; ++arm) {
         const std::string source = head + (arm == 0 ? retrieve : noop)
@@ -1035,7 +1035,7 @@ void test_thread_probe_null_handle_rejects()
         "        io.write(\"npe\\n\");\n"
         "    }\n"
         "    try {\n"
-        "        thread.failure(t);\n"
+        "        thread.getFailure(t);\n"
         "        io.write(\"no-raise\");\n"
         "        return 1;\n"
         "    } catch (NullPointerException e) {\n"

@@ -29,6 +29,6 @@ int main() {
     if (!((a.outcome == 3 && b.outcome == 2)
           || (a.outcome == 2 && b.outcome == 3))) { return 1; }
     c.close(); cli.close(); srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

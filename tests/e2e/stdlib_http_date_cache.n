@@ -53,7 +53,7 @@ int main() {
         //the exit code, and rc=1 hides whether the status line slipped,
         //came back a non-204, or the Date header was missing.
         if (date.length() != 29) {
-            io.eprint("no Date in response iter=" + served.toString() +
+            io.eprintLine("no Date in response iter=" + served.toString() +
                       " status=[" + status + "] date=[" + date + "]\n");
             return 1;
         }
@@ -80,7 +80,7 @@ int main() {
     HttpResponse res = get("http://127.0.0.1:" + srv2.localPort().toString() + "/");
     if (res.headers.get("Date") != "Tue, 01 Jan 2030 00:00:00 GMT") { return 6; }
     srv2.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 

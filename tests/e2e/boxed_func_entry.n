@@ -9,13 +9,13 @@ int Twice(int v) {
     return v * 2;
 }
 void Show(Object o) {
-    io.print("obj");
+    io.printLine("obj");
 }
 int main() {
     func<int, int> f = Twice;
     Object a = f;
     a = f;
     Show(f);
-    io.print("entry-ok");
+    io.printLine("entry-ok");
     return 0;
 }

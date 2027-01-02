@@ -53,6 +53,10 @@ python tests/verification/check_solver.py build-dev/tests/Debug/test_verificatio
 
 完整验证将严格小于和回绕加法的模型输入写入临时源码，再用ncc编译、nvm执行。还会回放固定的整数边界和包长反例。缺少指定工具、执行超时或实际结果与预期不符时，脚本以非零状态退出。
 
+## 契约面基线
+
+契约面（ContractChecker）的最小编译器e2e族已挂载到`tests/e2e/families/56-contract-diagnostics.txt`：`@requires`/`@ensures`/`@assert`各含正负例，普通构建只做名称与类型检查、不依赖求解器。`tests/verification/`的其余检查脚本挂载由v0.16.20完成（23个脚本登记为ctest条目，见下文v0.16.20小节）。
+
 ## NVM 运行时边界
 
 ```sh

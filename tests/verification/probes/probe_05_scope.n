@@ -7,6 +7,6 @@ int addOne(int result)
 }
 int main()
 {
-    io.print(addOne(3));
+    io.printLine(addOne(3));
     return 0;
 }

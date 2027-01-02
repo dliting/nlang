@@ -1,5 +1,5 @@
 // stdlib_io_writefile_arg_compile_error — io.writeFile's content parameter
-// is strictly string; only io.print coerces int/float.
+// is strictly string; only io.printLine coerces int/float.
 import io;
 int main() {
     io.writeFile("../temp/fs/x.txt", 42);

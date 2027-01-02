@@ -151,6 +151,6 @@ int main() {
 
     cli.close();
     srv.listener.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

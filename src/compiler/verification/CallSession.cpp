@@ -2,6 +2,7 @@
     Verify callees once per analysis, before using their guarantees.
 ---*/
 #include "CallSession.h"
+
 #include <nlang/compiler/SnMisc.h>
 
 namespace nlang::verification {
@@ -23,6 +24,18 @@ std::string TargetKey(const SnFunction& fn)
     return key + fn.ToString();
 }
 
+bool HasAnalyzableBody(const SnFunction& fn)
+{
+    return fn.Body() && !fn.IsGenericDeclaration() &&
+        !fn.ContainFlags(NF_Native);
+}
+
+bool HasProofBody(const SnFunction& fn)
+{
+    return HasAnalyzableBody(fn) &&
+        dynamic_cast<const SnNamespace*>(fn.Parent()) != nullptr;
+}
+
 bool CallSession::Check(const SnFunction& fn)
 {
     auto found = visits.find(&fn);
@@ -30,9 +43,24 @@ bool CallSession::Check(const SnFunction& fn)
     visits.emplace(&fn, Visit::Active);
     auto plan = GeneratePlan(fn, limits, this);
     auto report = Verify(plan, options);
-    bool ok = report.entry.status == Status::Feasible && report.goals.size() == plan.goals.size();
-    for (const auto& item : report.goals)
-        ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable);
+    //A dependency whose plan carries diagnostics was only partially
+    //encoded (a structural reject - recursion without a decreases
+    //clause, loop calls, invalidating arrays - landed before any goal),
+    //so its guarantees are not trustworthy: refuse it outright instead
+    //of letting the empty goal list pass vacuously.
+    bool ok = report.entry.status == Status::Feasible && report.goals.size() == plan.goals.size()
+        && plan.diagnostics.empty();
+    //A may-fail runtime assert is idiomatic, not a defect (v0.16.32 §2):
+    //its counterexample lands in possibleAssertFailures and must not
+    //veto the function's own proof or a caller's dependency on it — the
+    //guarantees riding requires/ensures are independent of statement
+    //assertions.
+    for (size_t i = 0; i < report.goals.size(); ++i) {
+        const auto& item = report.goals[i];
+        ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable ||
+            (item.status == Status::Counterexample &&
+             plan.goals[i].kind == GoalKind::RuntimeAssert));
+    }
     for (const auto& item : report.ranges)
         ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable ||
                     item.status == Status::Counterexample);

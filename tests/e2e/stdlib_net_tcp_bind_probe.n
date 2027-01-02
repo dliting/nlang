@@ -15,6 +15,6 @@ int main() {
         string s = l.localAddress();
     } catch (SocketException e) { threw = 1; }
     if (threw != 1) { return 3; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

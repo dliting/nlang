@@ -264,7 +264,7 @@ SnField *ExprResolveAccessor::FindCrossUnitModuleVarField(
 	return nullptr;
 }
 
-SnField *ExprResolveAccessor::FindFieldInUsings(std::string &sName,
+SnField *ExprResolveAccessor::FindFieldInUsings(const std::string &sName,
 	const UsingList &usings, const SnField & accessor)
 {
 	for (auto pUsing : usings)

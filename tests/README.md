@@ -18,7 +18,7 @@
 
 ## 构建测试构型树
 
-环境为C++17、CMake 3.16+、VS2022、Flex 2.6+/Bison 3.0+。configure时打开`NLANG_BUILD_TESTS`,Flex/Bison路径找不到时用`-DFLEX_EXE=`/`-DBISON_EXE=`指定:
+环境为C++17、CMake 3.19+、VS2022、Flex 2.6+/Bison 3.0+。configure时打开`NLANG_BUILD_TESTS`,Flex/Bison路径找不到时用`-DFLEX_EXE=`/`-DBISON_EXE=`指定:
 
 ```bash
 cmake -S . -B build -G "Visual Studio 17 2022" \

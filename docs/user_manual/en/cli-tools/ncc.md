@@ -49,7 +49,7 @@ form directly.)
 
 NLang artifacts **do not embed library code**: every participating source
 file yields its own **unit image**, and cross-package symbols
-(`io.print`, `utils.helper.answer`) are recorded in the image as **import
+(`io.printLine`, `utils.helper.answer`) are recorded in the image as **import
 references**. At load time the loader discovers every dependency along the
 library search path — library archives such as the standard library's
 domain packages (`io.npkg`, `math.npkg`), external `.ncu` files — and
@@ -221,7 +221,11 @@ Keep the accepted source and independent examples in a trusted location. This po
 
 Run `ncc --verify --strict --policy checks.xml --format=json main.n`. Separate example arguments with spaces in parameter order. Omit expected for an input that should be rejected. Strict comparisons require a scalar return value. Copy the exact target name from `ncc --verification-index main.n`, including the parameter names and types. Overloads have distinct signatures. For example, `Int32 identity(Int32 x)` and `Long identity(Long x)` select different functions.
 
-The JSON report groups observations under `functions`. Each group has a `function` signature, a `conclusion` and a `checks` array. A failed check makes the conclusion `defective`. Other blocking results make it `incomplete`. Otherwise it is `passed`. An unsupported construct no longer stops the function: its check is reported as `Unsupported`, later obligations become `Unknown`, and a failure already found still makes the conclusion `defective`. Each check identifies the initiating `target`, the checked `function`, a stable `category`, a readable `message` and the source location. A callee may appear under more than one target. `totals` counts checks by status, including repeats. Use `gate` for the overall result.
+A policy target drafted by an artificial intelligence (AI) assistant can carry `pending="true"` to mark contracts and examples that nobody has independently confirmed yet. Strict mode reports such a target as a `MissingProperty` check and blocks the merge gate; it never counts as a pass. Without strict mode the attribute has no effect. The only accepted values are `true` and `false`.
+
+The JSON report groups observations under `functions`. Each group has a `function` signature, a `conclusion` and a `checks` array. A failed check makes the conclusion `defective`. Other blocking results make it `incomplete`. Otherwise it is `passed`. An unsupported construct no longer stops the function: its check is reported as `Unknown` with the construct named, later obligations stay `Unknown`, and a failure already found still makes the conclusion `defective`. Each check identifies the initiating `target`, the checked `function`, a stable `category`, a readable `message` and the source location. A callee may appear under more than one target. `totals` counts checks by status, including repeats. Use `gate` for the overall result.
+
+When the verifier consumes a contracted function, it reasons from the contract: `requires` is checked at the call site, and `ensures` is assumed along the path when the callee has no body to walk. The JSON report lists such trusted dependencies per call site in the `trusted` array, with the caller, the callee, the location and the consumed clause texts; `trustedCount` holds the total, and the text format prints `Trusted` lines only when the list is non-empty. A function with a body and no contract does not appear there, because its body is inlined and proved at the call. The math scalar faces and the containers' `length` faces carry the first contract batch, and packaged modules (format 2.38) ship these contracts in their summaries to consumers without the source files.
 
 In the JSON report, gate gives the overall decision. Each item in checks identifies the target, function, property, location, path and candidate values. Integer values are decimal strings. MayWrap indicates possible machine integer wraparound. Missing targets, removed properties, contradictory preconditions, unsupported operations, timeouts and tool errors cause a nonzero exit code.
 
@@ -244,6 +248,8 @@ Open either ncc JSON or a project record. Each row includes the gate and mode. S
 Verification checks null references and bounds on reads from stable one-dimensional integer arrays.
 
 Use short-circuit guards before calling `length()` or reading an element. For example, `a != null && i >= 0 && i < a.length() && a[i] == 7` checks the receiver before the length and the index before the read. Replacing `<` with `<=` admits the invalid index `a.length()`.
+
+The bounds check matches the runtime index domain: negative indexes count from the end, so the valid range is `-a.length()` through `a.length() - 1`. A guard such as `i >= -a.length() && i < a.length()` therefore verifies as well.
 
 For an `int[]` parameter, the report uses `array_nonnull` and `array_bounds` for these checks. Model values include `a.present`, `a.length` and observed elements. In standard mode, only direct reads in the function body are supported. Array writes, local array aliases and calls that could change the contents block verification.
 
@@ -286,7 +292,7 @@ Suppose a receiver field equals 7 and you copy it to a local scalar before suspe
 
 An annotated `while` can hand off control on a back edge even without an explicit yield. For methods with modeled receiver fields, `nvm.loop.backedge` marks the loop site, not an observed scheduling event. Fields receive fresh values at the arbitrary iteration head. After cleanup on a normal or `continue` back edge, the verifier refreshes them again before checking preservation and decrease. This conservative abstraction can lose entry facts even for zero iterations. A `break` or `return` does not add a back edge.
 
-When receiver fields are in scope, unmodeled ordinary calls and unprotected exception construction produce `Unsupported`. Recheck shared fields after the loop or save a local scalar copy beforehand.
+When receiver fields are in scope, unmodeled ordinary calls and unprotected exception construction produce `Unknown`. Recheck shared fields after the loop or save a local scalar copy beforehand.
 
 Each entry in `assumptions` identifies the caller, site, symbol, backend, model version and invalidated fields. Proofs assume normal return, isolated scalar locals and interference only at the modeled suspension points and loop back edges. Do not rely on a proof if other scheduling points can interfere. The verifier does not prove correctness under arbitrary interleavings, infer lock protocols or trust arbitrary host native functions. Runtime checks stay enabled.
 
@@ -382,7 +388,7 @@ From the repository root, run the fixed pilot with Python 3.13. It keeps the ori
 python tools/verification_pilot.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --output pilot.json
 ```
 
-Each run uses standard verification without boundary assumptions. The report lists every goal with its property, status and cost, and separates positive goals from mutually exclusive controls. Exit zero means all expected outcomes matched. Exit one means a goal expected to verify was blocked; exit two means a structural problem such as a missing target, changed inputs, an exception or a control that did not fail. Unsupported goals stay listed and are not counted as detected counterexamples.
+Each run uses standard verification without boundary assumptions. The report lists every goal with its property, status and cost, and separates positive goals from mutually exclusive controls. Exit zero means all expected outcomes matched. Exit one means a goal expected to verify was blocked; exit two means a structural problem such as a missing target, changed inputs, an exception or a control that did not fail. Undecided goals stay listed and are not counted as detected counterexamples.
 
 #### Acceptance benchmark
 
@@ -393,3 +399,38 @@ python tools/verification_acceptance.py --ncc path/to/ncc --nvm path/to/nvm --z3
 ```
 
 The benchmark measures cold verification, unchanged reuse, a leaf edit, a contract edit and a tool replacement on a fixed sample, and checks strict verification separately. `decision.preview_default` is `on` only when the unchanged hit rate reaches 99%, the leaf-edit latency reduction reaches 90%, no stale success appears and strict verification passes. Otherwise reuse stays opt-in. `peak_memory_kb` is `null` when the environment cannot measure child-process memory.
+
+## Trust boundary
+
+How far a verification conclusion can be trusted is fixed by the
+following boundaries.
+
+Every verdict in the `checks` rows comes from the Z3 solver running on
+the local machine; verification depends on no cloud service and never
+sends the source anywhere. Function-level conclusions and the overall
+`gate` merge those rows by fixed rules, documented in the
+[verification guide](../getting-started/verification-guide.md).
+
+Three kinds of content take no part in a proof; the report lists each
+one:
+
+- Standard-library units and declarations without a body (native,
+  generic, bodyless) enter call sites as trusted dependencies, and the
+  `trusted` list names the clause texts consumed at every call site.
+  Imported modules carry fingerprint-checked contract summaries; on a
+  fingerprint mismatch or corruption the call degrades to unknown
+  rather than reusing an old verdict.
+- The scheduler and io models introduced by `--assume-nvm-boundaries`
+  are assumptions, not proofs; each appears in the `assumptions` list,
+  and all runtime guards stay in place.
+- Constructs the verifier does not know produce `Unknown`, with the
+  construct and its site in the row's `category` and `message`; the
+  obligations behind them are no longer judged hard and the overall
+  conclusion is "incomplete" (exit code 2). The known expressiveness
+  boundaries are in the [verification
+  guide](../getting-started/verification-guide.md).
+
+The default sweep reaches functions without contracts the same way;
+"incomplete" is neither a defect nor a pass. Any specification change
+to contracts, examples, or the verification target list is reported in
+full by `--review`, and a non-empty report exits 1.

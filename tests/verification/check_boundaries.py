@@ -56,10 +56,10 @@ def check_loops(check):
           "Failed", prop="measure_decrease")
     check(stale.replace(loop, "@invariant(true) while (true) { value = 7; break; }"), "Verified")
     check(SOURCE.replace("thread.yield();", 'try { throw Exception("x"); } catch (Exception e) { }'),
-          "Unsupported")
+          "Unknown")
     helper = SOURCE.replace("thread.yield();", "int ignored = helper();").replace(
         "import thread;", "@ensures(result == 1) int helper() { return 1; }")
-    rejected = check(helper, "Unsupported")
+    rejected = check(helper, "Unknown")
     assert any("NVM call entry" in c["message"] for c in report_checks(rejected)), rejected
     scalar = """@ensures(result == 1)
 int count() {
@@ -86,12 +86,12 @@ def main():
             report = json.loads(run.stdout)
             assert (run.returncode == 0) == (status == "Verified"), report
             assert any(c["status"] == status and
-                       (status == "Unsupported" or c["property"] == prop)
+                       (status in ("Unsupported", "Unknown") or c["property"] == prop)
                        for c in report_checks(report)), report
             return report
 
         check_loops(check)
-        check(SOURCE, "Unsupported", False)
+        check(SOURCE, "Unknown", False)
         report = check(SOURCE, "Verified")
         event, = report["assumptions"]
         assert event["symbol"] == "thread.yield" and event["caller"] == "Sample.Int32 read()", event
@@ -120,18 +120,18 @@ def main():
                    .replace("@assert(value", "int observed = alias.value; @assert(observed"), "Failed")
         shadow = check(SOURCE.replace("public int read()",
                                       "public void yield() { this.value = 9; } public int read()")
-                       .replace("thread.yield();", "Sample thread = this; thread.yield();"), "Unsupported")
+                       .replace("thread.yield();", "Sample thread = this; thread.yield();"), "Unknown")
         assert not shadow.get("assumptions") and any(
-            c["function"] == "Sample.Int32 read()" and c["status"] == "Unsupported"
+            c["function"] == "Sample.Int32 read()" and c["status"] == "Unknown"
             for c in report_checks(shadow)), shadow
         check(SOURCE.replace("import thread;", "import concurrent;")
               .replace("private int value;", "private int value; private Mutex guard;")
-              .replace("thread.yield();", "guard.unlock();"), "Unsupported")
-        check(SOURCE.replace("thread.yield();", "thread.sleep(-1);"), "Unsupported")
+              .replace("thread.yield();", "guard.unlock();"), "Unknown")
+        check(SOURCE.replace("thread.yield();", "thread.sleep(-1);"), "Unknown")
         check(SOURCE.replace("import thread;", "import io;")
-                    .replace("thread.yield();", "io.readLine();"), "Unsupported")
+                    .replace("thread.yield();", "io.readLine();"), "Unknown")
         check(SOURCE.replace("import thread;", "native void yield();")
-                    .replace("thread.yield();", "yield();"), "Unsupported")
+                    .replace("thread.yield();", "yield();"), "Unknown")
 
         source.write_text(SOURCE, encoding="utf8")
         strict = subprocess.run([ncc, "--verify", "--strict", "--format=json",

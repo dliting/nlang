@@ -29,7 +29,9 @@ identical while the descriptor rows diverge by producing package.
 #include "VmExecutor.h"
 #include "builder/ModuleRegistry.h"
 #include "test_support/test_scratch.h"
+#ifndef Q_MOC_RUN
 #include <filesystem>
+#endif
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -67,6 +69,34 @@ bool writeFile(const std::filesystem::path& file, const char* szBody)
         return false;
     stream << szBody;
     return stream.good();
+}
+
+//v0.16.29: parameterized class-decl walker shared by the two-key
+//contract and the four-entry-guard witness below (the plan keeps the
+//findPipe name on both call sites).
+const SnField* findPipe(const ModuleBuilder& builder, const char* szName)
+{
+    const SnField* pFound = nullptr;
+    std::function<void(const Node&)> walk =
+        [&](const Node& node)
+    {
+        if (pFound)
+            return;
+        if (node.Kind() == NK_ClassDecl)
+        {
+            const auto& field = static_cast<const SnField&>(node);
+            if (field.Name() == szName)
+            {
+                pFound = &field;
+                return;
+            }
+        }
+        const auto& children = node.Children();
+        for (auto it = children.cbegin(); it != children.cend(); ++it)
+            walk(*it);
+    };
+    walk(builder.TreeRootView());
+    return pFound;
 }
 
 //One unit built from source text through the in-process harness (a real
@@ -274,35 +304,20 @@ private slots:
 
         //Row keys: LinkKeyOf is the key space Register.cpp writes VM
         //table rows under — the erasure model keeps both packages'
-        //template keys the identical bare string.
-        auto findPipe = [](const ModuleBuilder& builder) -> const SnField*
-        {
-            const SnField* pFound = nullptr;
-            std::function<void(const Node&)> walk =
-                [&](const Node& node)
-            {
-                if (pFound)
-                    return;
-                if (node.Kind() == NK_ClassDecl)
-                {
-                    const auto& field = static_cast<const SnField&>(node);
-                    if (field.Name() == "Pipe")
-                    {
-                        pFound = &field;
-                        return;
-                    }
-                }
-                const auto& children = node.Children();
-                for (auto it = children.cbegin(); it != children.cend(); ++it)
-                    walk(*it);
-            };
-            walk(builder.TreeRootView());
-            return pFound;
-        };
-        const SnField* pPipeA = findPipe(*builderA);
-        const SnField* pPipeB = findPipe(*builderB);
+        //template keys the identical bare string. The walker is the
+        //file-scope findPipe above.
+        const SnField* pPipeA = findPipe(*builderA, "Pipe");
+        const SnField* pPipeB = findPipe(*builderB, "Pipe");
         QVERIFY2(pPipeA && pPipeB,
             "each package tree must declare its Pipe template");
+        //v0.16.29 anchor witness (design §三 item 4): each package must
+        //own a DISTINCT Pipe node. On the process-level singleton both
+        //walks read the last-rebuilt tree (B's), so the two pointers
+        //are the same address and this line is RED — the overlap
+        //defect is live; per-builder trees make the two nodes
+        //distinct and it goes green.
+        QVERIFY2(pPipeA != pPipeB,
+            "per-builder trees must give each package its own Pipe node");
         QCOMPARE(LinkKeyOf(builderA->Registry(), *pPipeA),
             std::string("Pipe"));
         QCOMPARE(LinkKeyOf(builderB->Registry(), *pPipeB),
@@ -351,6 +366,57 @@ private slots:
         QVERIFY2(hasRow(unitA, "List<int>"),
             qPrintable("builtin instantiation must spell bare — rows: "
                 + spellingDump(unitA)));
+    }
+
+    //v0.16.29 (design §1.3 four-entry guards): an OLDER builder doing
+    //entry-point work while a YOUNGER builder is alive must resolve
+    //its mirrors into its OWN tree. Without the entry-point guard the
+    //older build's literal resolution reads the younger's tree and
+    //EvalByRTTI's Debug assert fires mid-analysis (cross-tree
+    //resolution, design §五 residual 3's failure shape).
+    void olderBuilderWorkLandsInItsOwnTree()
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir =
+            nlang::test::ScratchDir("nlang_descriptor_spelling");
+        const fs::path src = dir / "older.n";
+        QVERIFY2(writeFile(src,
+            "class Alpha { public int x; }\n"
+            "int main() { return 0; }\n"),
+            "source could not be written");
+
+        BuildParams paramsA;
+        paramsA.m_SourceFiles.push_back(src.string());
+        paramsA.m_sStdLibDir = STDLIB_DIR;
+        //v0.16.29 ruling (plan defect): the plan's witness block set no
+        //output module, so CreateModule derived an invalid name and
+        //AnalyzeSource failed before any guard work — the witness must
+        //do REAL entry-point work, so it names its module like every
+        //other in-file builder does (buildLib above).
+        paramsA.m_sOutputModule = "older";
+        MemLogger loggerA;
+        ModuleBuilder builderA(paramsA, loggerA);
+
+        BuildParams paramsB;
+        paramsB.m_SourceFiles.push_back(src.string());
+        paramsB.m_sStdLibDir = STDLIB_DIR;
+        MemLogger loggerB;
+        ModuleBuilder builderB(paramsB, loggerB);
+        //builderB is younger and alive: its constructor-installed
+        //guard holds the current-tree slot from here on.
+
+        std::ifstream in(src);
+        const std::string body((std::istreambuf_iterator<char>(in)),
+            std::istreambuf_iterator<char>());
+        QVERIFY2(builderA.AnalyzeSource(body),
+            "the older builder must analyze cleanly while a younger "
+            "idle builder is alive");
+
+        const SnField* pAlpha = findPipe(builderA, "Alpha");
+        QVERIFY2(pAlpha != nullptr,
+            "the older builder's own tree must hold its declarations "
+            "after its entry-point work (mirrors resolved into A's "
+            "tree, not the slot holder's)");
     }
 
     //0.13.8 item 8 (D8.3): a dotted descriptor head must belong to the

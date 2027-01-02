@@ -4,6 +4,8 @@
     泛型装箱规划拆至 EmitGenericBoxing.cpp（0.13.1a Task 5 尺寸守卫拆分）。
 ---*/
 #include "VmBackend.h"
+#include <cstdio>
+#include <cstdlib>
 #include "builder/ModuleRegistry.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/SnData.h>
@@ -48,9 +50,15 @@ void VmBackend::EmitMemberFuncHandleRef(SnMemberExpr& member, SnField* field,
     EmitExpression(*member.Outer(), emitter, resultOffset);
     EmitPResultRefresh(emitter, resultOffset);
     if (dispatchesByName) {
-        uint16_t nameIdx = AddStringConstant(method->Name());
+        //v0.14.32: a virtual handle carries name + signature + own
+        //count; call time resolves the slot on the runtime class.
+        TypeDesc signature;
+        uint16_t ownCount = 0;
+        BuildMethodSignature(*method, signature, ownCount);
         emitter.Emit(OpCode::OP_MakeVFunc);
-        emitter.EmitUint16(nameIdx);
+        emitter.EmitUint16(AddStringConstant(method->Name()));
+        emitter.EmitUint16(TypeDescConstantIndexFor(signature));
+        emitter.EmitUint16(ownCount);
     } else {
         //Per-unit: a cross-unit method binds an import-placeholder
         //index; own methods keep the registration-order index.
@@ -153,13 +161,10 @@ void VmBackend::EmitMemberInterfaceCall(SnMemberExpr& member,
             throw std::runtime_error(
                 "NLang backend: interface call without a bound method: "
                 + invoke.CalleeName());
-        uint16_t nameIdx = AddStringConstant(callee->Name());
-        emitter.Emit(OpCode::OP_CallMethod);
-        emitter.EmitUint16(nameIdx);
-        emitter.EmitUint16(m_currFunc->callParamBase);
-        //v0.13.20 Task 5: method-own operand — virtual dispatch lands the
-        //runtime class's method record, whose own table resolves this row.
-        emitter.EmitUint16(MethodOwnRowForInvoke(invoke, *callee));
+        //v0.14.32: interface dispatch is signature-keyed too; the runtime
+        //class may carry same-name overloads.
+        EmitVirtualSignatureCall(*callee, emitter,
+            MethodOwnRowForInvoke(invoke, *callee));
         emitter.Emit(OpCode::OP_Assign);
         emitter.EmitUint16(resultOffset);
         emitter.Emit(OpCode::OP_ParaEnd);
@@ -291,6 +296,27 @@ void VmBackend::EmitMemberGenericMethodCall(SnInvokeExpr& invoke,
                              bRawRefResult);
 }
 
+//v0.14.32: signature-keyed virtual dispatch. The target signature is a
+//RTK_Func TypeDesc over the callee record's parameter descriptors with
+//their &/const qualifiers; the own-parameter count rides its own
+//operand. Both come from the compiled record, so cross-module stubs and
+//generic instances use the producer's identity.
+void VmBackend::EmitVirtualSignatureCall(SnFunction& callee,
+                                         BytecodeEmitter& emitter,
+                                         uint16_t ownDescIdx) {
+    TypeDesc signature;
+    uint16_t ownTypeParamCount = 0;
+    BuildMethodSignature(callee, signature, ownTypeParamCount);
+    const uint16_t nameIdx = AddStringConstant(callee.Name());
+    const uint16_t sigIdx = TypeDescConstantIndexFor(signature);
+    emitter.Emit(OpCode::OP_CallMethodSig);
+    emitter.EmitUint16(nameIdx);
+    emitter.EmitUint16(sigIdx);
+    emitter.EmitUint16(ownTypeParamCount);
+    emitter.EmitUint16(m_currFunc->callParamBase);
+    emitter.EmitUint16(ownDescIdx);
+}
+
 //Class method dispatch: virtual name-based, direct by function index,
 //or builtin/intrinsic name-based; then the return normalization, result
 //assign and ParaEnd. bRawRefResult (Task 6): a &-returning callee hands
@@ -305,14 +331,9 @@ void VmBackend::EmitMemberMethodDispatch(const SnInvokeExpr& invoke,
                                          bool bRawRefResult) {
     bool isVirtual = callee && callee->ContainFlags(NF_Virtual);
     if (isVirtual) {
-        //Virtual method dispatch — name-based lookup at runtime
-        uint16_t nameIdx = AddStringConstant(callee->Name());
-        emitter.Emit(OpCode::OP_CallMethod);
-        emitter.EmitUint16(nameIdx);
-        emitter.EmitUint16(m_currFunc->callParamBase);
-        //v0.13.20 Task 5: method-own operand (kInstDescNone when the
-        //callee declares no own type parameters).
-        emitter.EmitUint16(ownDescIdx);
+        //v0.14.32: signature-keyed virtual dispatch. The static callee's
+        //signature selects the slot, so same-name overloads coexist.
+        EmitVirtualSignatureCall(*callee, emitter, ownDescIdx);
     } else if (callee) {
         //Non-virtual (final) method — direct call by function index
         EmitMemberDirectMethodCall(callee, emitter, ownDescIdx);

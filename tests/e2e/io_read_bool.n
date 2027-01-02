@@ -4,6 +4,6 @@ import io;
 int main() {
     if (!io.readBool()) return 1;
     if (io.readBool()) return 2;
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

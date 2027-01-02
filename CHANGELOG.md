@@ -1,3 +1,7 @@
+## [0.17.6] - 2027-01-01
+
+Merged the master line: the verification batches v0.16.31 to v0.16.35 (resident solver session, NCU contract summaries, default full sweep, AI review tools, contract expressiveness), npkg and the standard-library cleanup of v0.16.25 to v0.16.30, the tensor device line, the net fixes and the gate automation. Host ABI is 18 (device line 14 to 17 plus parkForIo return 2) and NCU format is 2.38 (Throwable class model plus contract summaries); images of older builds are refused. dev's exception and structured-concurrency line, async causal backtrace and negative-subscript unification are preserved.
+
 ## [0.17.5] - 2027-01-01
 
 Throwable gains asyncBacktrace, the cross-task causal chain: spawn sites, join/get waiting sites and task-domain drain sites append stable entries when an exception crosses a task boundary, and FormatExceptionReport prints them as Async cause: lines after the cause chain. The chain travels on Cancelled and ExceptionGroup too, the embedding host exposes it as Exception::asyncTrace() and Cancelled::asyncTrace(), and ndb adds Async cause lines to its throw stop. Array and string subscripts now count from the end uniformly (-1 is the last element, -len-1 traps) across element access, references, List get/set and mixed slices, and the verifier checks a negative index against the same wrapped coordinate, so a write and a later read at -1 and len-1 are the same element.
@@ -17,13 +21,56 @@ Cancellation now reaches parked synchronization primitives and IO. thread.cancel
 ## [0.17.1] - 2026-12-30
 
 Introduced the Throwable root: Cancelled is a direct sibling of Exception, so catch (Exception) never swallows a cancellation while catch (Throwable) and catch (Cancelled) observe it. Cooperative cancellation delivers one Cancelled object at the target's entry and loop safe points and wakes timer/join parking; thread.cancel/isCancelled and Future.cancel/isCancelled expose it. An escaped Cancelled is a cancelled terminal, not a failure, and main exits 130. All exception constructors now take a Throwable cause.
-## [0.16.26] - 2026-12-28
 
-Fixed a compiler access violation after semantic errors: a subscript whose base type failed to resolve no longer crashes ncc, the diagnostic is reported at the base expression, and the guard is centralized at the subscript access entry instead of per-binding null checks. A corpus scan over all tracked NLang sources shows zero crashes, guarded by 13 mutation probes plus the two original crash files in the new verification_resolution_tests entry.
+## [0.16.35] - 2027-01-01
+
+The verification theme closes with the pilot the master design reserved for this step: an AI agent wrote contracts, assertions and loop invariants for a fixed, digest-pinned batch of fifteen uncontracted functions across eight files - scalar arithmetic, foreach aggregation, all four switch families, object fields, string construction, container and path faces, a mutex counter and a web middleware - blind to any existing contract text, six verify attempts per sample at most, every claim measured and every stuck point classified into language-expressiveness versus agent-capability failures. Three of fifteen main goals verified (square with the overflow bound 46340 the agent had to find itself, classify branch mapping under a bounded requires, isAbsolute empty-path specialization), sum null precondition and extension loop-entry goal verified as obligation-level highlights, and twelve samples blocked - all twelve on the language side, none on agent capability, against a grammar that has no quantifiers or aggregation predicates, no old-value reference, no receiver fields or method calls (and instance methods are not file-level verification targets at all), no string element reads, switch discriminants modeled for integers only, and foreach limited to literal-length rank-1 iteration. Six reverse controls pin the discipline: the three verified goals refute under mutually exclusive postconditions while the blocked family keeps its undecided verdicts - a wrong contract behind an expressiveness wall is as invisible as a right one, which is exactly why the contract-diff review face exists. The evaluation standing question lands with recommendations: quantifiers (or specification-function aggregation) first, old-value reference second and cheap, lemmas deferred - no sample showed a proof-path wall expressiveness could not explain - and the direction caveat stands: the upper half of the ladder was chosen along known blockers by design, the executor knows the verifier from the inside, so the record claims only direction. The batch suite (check_ai_pilot.py) re-runs all fifteen samples and six controls against live ncc with every pinned digest asserted unchanged before and after.
+
+## [0.16.34] - 2027-01-01
+
+Verification's second batch closes: reference values and arrays became proof subjects, clauses gained expressive arithmetic and calls, statements and loops joined the obligation set, and the unmodeled surface settled into honest undecided verdicts. Objects, strings, enums and containers now reason as whole values — a created object's fields live in a per-field content map read and written like array elements with the minted reference as the row index (identity rides the creation numeral, two creations are distinct, an alias assignment shares one row, and a constructor body inlines with `this` routed to the new object), reference formals enter as abstract inputs their callers can assume but not invent facts about, strings compare and derive lengths through one staged contract while their insides stay opaque, and local array creation covers literals, `int[n]` and `int[,]` with element reads, writes and sum properties — while a reference of unknown origin keeps only its declared shape and every obligation depending on it reports undecided rather than manufacturing a counterexample. Clauses accept multiplication, division and modulo (total on the proof side; the divisor fault stays a body-level fact the exception model carries), array length relations with null comparison, and calls on pure expression functions, with the purity judgment living in one place — body, non-native, non-generic, no reference formals, one return, an expression that calls nothing — so an impure helper in a clause is a configuration error, never a per-site guess. Statements complete the shape: `for`, `foreach`, `switch` on integer discriminators, nested loops and calls inside loop bodies all generate obligations — invariant entry and preservation goals, measure nonnegativity and decrease, break and continue routed by the innermost loop's edge set, and the NVM receiver refreshed at the loop head and on every back edge — with string and float discriminators honestly undecided, and the standard library's string and container faces (`length`, `substring`, `charAt`, `indexOf`, `toInt`, `add`) carry contracts consumed as clause interfaces under the two-tier rule, so callers prove index ranges and length relations (`substring` in bounds, `add` grows the length by one) while out-of-bounds misuses still refute. One runtime defect the binding work exposed got its own fix before the features landed: the staged-slot reserve for `substring`/`indexOf`/`toInt` was gated on the invoke having no callee, so sec4's face-method binding silenced it while the emitter and the peak-depth walker kept it by name — a one-argument substring defaulted its end slot one past the claim area and clobbered the enclosing assignment's object slot; the reserve now mirrors its twin unconditionally and the three consumers share one staging predicate. The expressiveness push ends in a verdict-vocabulary change: a construct the verifier does not model — native and lock-protocol calls, float arithmetic, writes through array parameters — reports `Unknown` with the writing and its site on the row instead of `Unsupported`, later obligations stay undecided, `Unsupported` survives only for internal invariant breaks, the census retires its unsupported counter at zero (75 before, 131 undecided rows across named families now, crashes zero, errors unchanged at the corpus's inherent 14) while gaining the unknown family buckets, the merge gate is untouched (Unknown still blocks claiming, exit codes unchanged), the pilot tool maps the new status into its stable v0.16.33 vocabulary, and the manual and verification guide state the merged vocabulary and the true post-batch limits. The Release default-sweep timing recheck runs on the stamped tree against the 97-second ceiling pinned by v0.16.32.
+
+## [0.16.33] - 2027-01-01
+
+Verification gained the tooling an AI assistant needs to work on contracts without a human re-reading every report. `ncc --verify --policy p.xml --review` turns the policy-mode comparisons into one specification-diff report: a strengthened precondition, a weakened postcondition, an excluded or conflicting example, a removed protected property or a contradictory precondition each become a named review entry with the underlying evidence row and the callers affected (the same call graph the verification index exposes), a non-empty report blocks the merge gate and exits 1, and a coverage gap — a policy target whose plan stays empty — blocks the gate on its own without masquerading as a specification change. `--repair-task` derives a written repair assignment from every Failed row that is not an idiomatic may-fail assert: the function, the failing property, the counterexample values, the source location and the exact original command line to rerun, so a counterexample keeps the run red with its task attached until the defect is fixed, while a repair that edits a contract is re-judged by the same rerun through the policy diff instead of passing quietly. The policy schema gains `pending="true"`: a target whose contracts and examples are an AI draft without independent grounding is refused by strict mode with a MissingProperty row ("pending example needs confirmation") and never counts as a strict pass, the attribute is inert without --strict, and tools/acceptance_harvest.py harvests acceptance-example candidates from the verification check scripts and the e2e corpus into policy XML example rows, each carrying a file:line provenance comment the tool verifies against the real test line before writing (3180 files scanned, 4 rows, the e2e leg honestly empty — its assertions are runtime behavior, not example tables). The agent-facing surface is an entry-only skill file whose four prohibitions (never weaken a contract to green a report, never route around a protected target, never treat incomplete as passing, never declare success over a standing counterexample) are each pinned to a rejection case the tool itself enforces, and ncc.md gained a trust-boundary section stating what a verdict depends on: solver-local Z3 on the same machine, trusted dependencies listed per call site with fingerprint-checked summaries, NVM and io assumptions listed as assumptions with runtime guards preserved, Unsupported constructs exiting 2 rather than 0. Project manifests compose with the review face through the same source list with no second code path, and the standard library now answers for its own contracts: --review over the tracked corpus face (101 files, 67 with reviewable bodies) reports zero specification changes, with the six empty-plan coverage gaps counted as gaps, not changes. The Release default-sweep timing recheck holds at 18.1 seconds wall for the 101-file corpus against the 97-second ceiling pinned by v0.16.32, unchanged solver behavior, no new obligations.
+
+## [0.16.32] - 2027-01-01
+
+Verification stops being an opt-in discipline and becomes the default reading of a source file. The default sweep verifies every namespace-level function with an analyzable body in the analyzed sources — contracts still add obligations, but they no longer gate targeting, so an unwritten contract can no longer hide an unwritten defect; class methods stay on their receiver-aware paths (the class-invariant surface and interface conformance already check them) and join the sweep with the object model, while faces without an analyzable body — bodyless, generic, native declarations, imported stubs — remain trusted dependencies. The report learns two-axis verdicts: each function concludes passed, defective or incomplete (未能检查完, no failures but unfinished), the overall gate and the exit code follow it (0 passed, 1 defective or refused configuration, 2 incomplete, 3 tool error), and the same honesty rules govern the sweep as governed policy runs — Unsupported constructs report once per poisoned path and never hard-judge the obligations behind them, so "incomplete" is neither a defect nor silence. Idiomatic failure separates from defect: an explicitly thrown exception and a runtime assert that may fail land in the report's possibleExceptions and possibleAssertFailures lists instead of marking the function defective, while a caught fault is proven away along the normal path — divide-by-zero, index-bounds and null-dereference faults joined the exception path model in the same release, so a catch of the matching type discharges the fault and a catch that cannot hold it (an unrelated type) reports as before. Multi-file projects verify without hand-listed dependencies: `ncc -p x.nproj --verify` reads the manifest as the source list (first source the entry, the rest analyzed dependencies — identical semantics to listing them by hand, so scope, sweep and index see the whole project without a second code path), with hand sources or dependencies refused rather than silently splitting the view NIDE shows, and the mode flag sits anywhere on the command line because the project spelling puts -p first. The user manual gains a verification guide (Chinese and English) that walks contracts, loop invariants, diagnostic reading and the two idiom lists with audited examples, and states what an AI assistant may change and may not. The acceptance workload answers for the default sweep: 471 obligations over the tracked corpus in 17.7 seconds wall against the 97-second ceiling pinned before implementation, with the crash the measurement exposed (a call through a func-typed local or field dereferenced a null callee in Invoke) fixed to reject honestly — the same WSL gate also caught a header include cycle the MSVC permissive lookup had masked, both now pinned by unit and end-to-end tests.
+
+## [0.16.31] - 2026-12-31
+
+Verification's solver traffic moved into one long-lived session per run: the preamble (types, background axioms, contracts) asserts once, every obligation is fenced by push/pop so assertions cannot leak between goals, counterexample values come back through get-model inside the same session, and the per-goal five-second budget keeps its meaning; a session that dies mid-run marks the remaining obligations as tool errors instead of reusing any stale verdict. The release configuration answers for the change: on the acceptance workload the cold start fell from 991 ms to 730 ms, 33 percent under the 1094 ms v0.16.22 baseline, with one solver process per run where the old scheme spawned one per obligation; the Linux side also stopped silencing the child-side pipe descriptors, so an instant solver fault now surfaces as a tool error instead of burning the full timeout into an unknown. NCU modules (format 2.36 to 2.37) now carry a contract summary section: every public function's full signature, clauses, blocking marker and shared-state writes, stamped at save with an identity quadruple and a per-record fingerprint over module path, name, signature, bytecode and clause payload, recomputed by the loader, with any mismatch, corruption or swap degrading that call to an unknown rather than a guessed verdict; imported stubs attach the summaries, the two reasoning paths (source-inlined and packaged) answer identically, and project verification snapshots fingerprint the imported .ncu and .npkg artifacts so a swapped package voids the record like a source edit. The first contract batch lands on the pure-computation standard library surface: the six math faces and the four length faces carry scalar requires/ensures written in the source files both build paths share. Faces with clauses but nothing to prove inside (native declarations, imported stubs) leave the target set and bind call sites instead, with the report listing every trusted dependency per call site alongside the consumed clause texts; a body-carrying face with clauses stays a target proven on its own while its callers consume the clauses. The acceptance timing workload exposed a pre-existing defect, fixed here: a call to an uncontracted body-carrying function used to bind a fresh unconstrained result symbol, so correct callers proved defective; the expand gate now inlines such bodies through the existing single-expression path, and the rule is two-tier, contracted callees consumed by clauses, uncontracted callees proved by inlining. The census report ships with the record (74 unsupported obligations, unbound_scalar 45 the dominant gap) as the scheduling basis for the next batch's expressiveness work. The package extraction cache now outranks every same-named loose file on the native-module search path. The tool entry points hand the cache directories to the loader as pinned dirs scanned ahead of the layered search path: the cache holds the closure loader's fingerprint-verified copies, while a stray file in the working directory used to answer first on Linux, where the build tree's own probe artifact sits exactly where ctest runs. The pkg_artifact_imports corpus caught the build-tree copy winning on WSL, and a unit test pins the precedence in NativeLibraryLoader itself.
+
+## [0.16.30] - 2026-12-30
+
+Completed the standard library's naming and coverage plan. The output pair retires its abbreviation names through a compile-time named retirement table — io.print and io.eprint are now printLine and eprintLine, the first package rows of the table that already carried the out marker and the forced-trio arm, so a miss on the old name names its replacement at compile time while resolved user namesakes never reach it — and the container size verb unifies on length(): Dict, Set, JsonObject and HttpHeaders answer length() and retire count() the same way, with the arity audit preserved by the swap. thread.failure becomes thread.getFailure (the package-table row joins it), and the tensor scalar arms take their full names scatterIntoScalar/assignIntoScalar in declaration, registration and resolver hard keys in one lockstep. fs gains three families: the lexical path family moves join into the package's first .n body and adds basename, dirname, extension, normalize and isAbsolute under the Go filepath rules — the backslash an ordinary character on every platform, one answer everywhere — while the native face adds the attribute pair createdTimeMs/accessedTimeMs (Windows reads the real creation moment; POSIX answers the inode-change and access times, the os.stat precedent), the never-raising isReadOnly, copy (no silent overwrite), move (atomic rename with a cross-volume copy-then-remove fallback), removeTree (recursive, a missing path a no-op, the empty path raises), listDirs mirroring listFiles, and the cwd/absolute pair: cwd the one non-blocking native, absolute rooting by isAbsolute so drive-form paths normalize alone — the ops matrix caught the first join-based draft double-prefixing exactly there. web's static mime typing composes its key from fs.basename/extension (the dotfile gate preserved, every backslash divergence ending in a table miss on both sides) while FormFile.tailOf stays deliberately — sanitizing client input must count the backslash and answer empty after a trailing separator — and FileStream's source comment now matches the runtime: mode is "r", "w" or "a", matched exactly, with "a" appending. The manual's naming page documents the surface notes (timeoutMs relative, deadlineMs absolute; the fossils named as fossils, with a compiler probe showing delete/new/ref reserved nowhere) and 23-http's del rationale stops claiming a keyword the reserved-word table never held. Verification: per-family targeted manifests, the full serial corpus at 2894 entries, the docs gate's three faces, and the retirement-table miss diagnostics observed live.
+## [0.16.29] - 2026-12-30
+
+Removed the compiler's process-global syntax-tree singletons: TheAST, the per-class mirror guards and the LLVM-orphan header are gone. Each ModuleBuilder owns its syntax tree for its whole lifetime; a current-tree slot mediates the runtime reverse lookups (InstanceOf, SnLiteralExpr::EvalByRTTI) and every compile-time tree query through one Current() interface; a CurrentTreeGuard scopes each entrance, Debug asserts guards die in reverse construction order with a contract-naming abort, and Release degrades point-for-point per the design's residual table -- an older guard's death drops the slot to the process-level empty fallback (FindNode misses answer null, Root() empty, twice-stable), the younger's death restores the older tree. The four builder entry points carry scoped guards -- BuildArtifacts runs the same-tree double guard through BuildUnitImages on every full build -- and the overlap defect that motivated the work is pinned by a committed witness that aborted red before the fix and passes with the pointer-identity probe; compileCrossPair retires the library builder before the consumer's guard takes the slot, the consumer binding the import from the sealed .ncu artifact, so cross-project merges hand over through artifacts instead of live trees. The whole suite runs green under AddressSanitizer with leak detection on -- the lifetime rework answers LSan with zero blocks -- and the end-to-end corpus holds the serial verdict set (2885 entries, 0 hangs, 1 environment exemption) across the promoted eight-shard face.
+
+The end-to-end runner's staleness guard now judges native modules. The locator mirrors the loader's own search order -- executable directory, then eight walk-up levels, config-leaf probe before the plain native dir at each level, first hit per module, so the judged file is the one the VM would actually load -- and judges each artifact against its module's sources with an include-closure walk, vcxproj-refined on MSVC layouts and glob-fallback on ninja layouts. The refusal remedy splits by bound: "rebuild the nlang_<module> target" where a plain rebuild can act, "ninja -t clean nlang_<module>" forced where an incremental rebuild provably cannot (a Windows-only source on a WSL tree gives the rebuild no work to do while the artifact stays stale). The package check's build root derives from the same locator now, replacing a fixed dirname count that landed one level above the WSL build root and silently skipped the check there. The restoration also returns a lost jurisdiction: the tool guard's non-tool-source exclusion (src/native, src/tools/nide) had been dropped by an earlier rewrite that kept the docstring's claim -- native edits belong to the native guard, IDE binaries to the IDE tree's batch gate, and each guard's bound again equals exactly what its remedy fixes.
+## [0.16.28] - 2026-12-28
+
+Removed the load-sensitive wall-clock signature from the end-to-end suite's verdict, and promoted sharded execution to the default run. The sharding tool now takes its default from the runner itself — the full default tour, families bundle plus examples pass, materialized pass by pass under scope names — a distinction the first promotion A/B caught when a families-only default silently judged 46 fewer rows; an ambient manifest override without --manifest is refused instead of silently narrowing that front door, both run modes collect red legs through one shared path, and macro argument-count mismatches are hard errors on MSVC now too (/we4002 /we4003) — the face that once warned and shipped them. The tool also gained a --config pass-through; its promotion A/B, run with the pre-rewrite tool on both acceptance faces, held the verdict sets equal at eight shards on Windows and four on the CI-shaped WSL face, the faces' live runs then exercised the shipped run mode, and the shipped ab mode itself later proved the same equality live on Windows — 2885 entries, serial full tour against eight shards. The GitHub Actions workflow's e2e step and the WSL check script now run through it. The ping stress corpus asserts on a native missed-wake counter instead of the load-sensitive wall-clock signature: for a ping that carries a deadline, the wait loop counts a waiter that reached a done record with no ack byte reaching it after its park ran to the deadline, while a broadcast-woken waiter that merely loses the drain race stays microseconds late and is not counted; a deadline-free ping (timeoutMs 0) has no anchor and counts every empty re-entry. The counter is exposed as net.pingWakeOverruns, with the machine-unhealthy arm leaving through the runner's skip sentinel. The last tool self-test registers under ctest, closing the registration ledger, and the net e2e Linux roadmap row settles on the recorded evidence of the v0.16.26 leg.
+
+## [0.16.27] - 2026-12-27
+
+Converted the compiler's internal memory management to smart pointers and closed the standard library large-file split by measurement. Parse trees and local descriptors, builder error paths and synthesis windows, the registries, the logger, the translation-unit list and the LLVM meta module are now unique_ptr-held, the tensor call plan leaves its factory owned, and the invoke parameter view handle dies with its node, under the doctrine that holders carry smart pointers and borrowers see raw pointers, with zero behavior change. The sanitizer census over the converted tree shows the conversion's target leak families gone with no new families, and the split closure measures regex.n and web.n as single strongly connected cores that stay undivided, leaving no unpinned standard library file over 500 lines. Verification fixtures follow the override rule with the CI-only test defects repaired and the array bounds goal following the VM wrap domain, the VM includes `<exception>` directly for std::terminate and std::current_exception, and the e2e failure-detail runner's transient probes are exempt from the registration guard. The deferred settlement then closes the four registered debts: the SSE2 tail overread on element counts that are not a multiple of four now loads one whole group and widens its upper half instead of a second load past the buffer, the same idiom repaired at both call sites with tail shapes regressed at every layer; the docs pytest gate stands on its own NLANG_DOCS_TESTS option so all four faces check spec anchors instead of one, its site-pipeline cases skipping on the pinned docs environment's absence rather than on the platform; the ASan tree runs the whole suite green with leak detection on after settling the scanner's union-punning delete, the throwing-factory synthesis windows and the executor's residual device-mirror sweep, closing the leak census with no surviving families; and six source-size debts are paid by extraction and split, leaving the size guard green on every face with its exemptions deleted and GitHub Actions running it again instead of excluding it.
+
+## [0.16.26] - 2026-12-27
+
+Cleared the package manager's five deferred items and added the Linux CI leg. npkg list's missing-lock error points at install, the reserved-key duplicate failure is bounded to versioned archives, ParseManifest rejects stray Manifest attributes and a second Dependencies block, non-ASCII bytes stay outside package names, and the narrowing docstring drops its stray equals sign. CPack builds a portable TGZ and a DEB from the same install rules, and a GitHub Actions workflow runs configure, build, ctest, the e2e corpus and packaging on every push, with the live ping e2e rows gated on the unprivileged DGRAM ICMP grant. Module-scope retired direct initializations now report the named retirement diagnostic, and the TCP connect verdict no longer misreads the in-progress sentinel as a failure.
 
 ## [0.16.25] - 2026-12-26
 
 Added the package manager npkg: versioned projects embed an identity manifest in their .npkg, npkg publishes to directory-tree registries (immutable versions) and installs the greedy dependency closure into a per-project store with a lock. ncc project builds consume the lock through a new "project packages" search layer and refuse a stale or missing lock; nvm runs artifacts out of process with --lock. Container format 1.2 adds the manifest member kind.
+
+## [0.16.21] - 2026-12-29
+
+### Fixed
+
+- A subscript over a base whose type never resolved rejects with the standard base-kind wording at the expression-resolution entry instead of crashing inside the element bind. A failed function signature (an unresolved return type) stops the signature, so the later parameters are never typed, and reading such a parameter through `[]` used to walk the null type into `ArrayInstantiationElem`'s unguarded kind read — the access violation behind the standalone compiles of `stdlib/regex/charset.n` and `stdlib/web/form/body.n` (`ncc build` and `ncc --verify` alike). The single-caller bind helpers' own null guards converge to the one entry judgment point. Regression: `tests/test_compiler/test_subscript_unresolved_base.cpp`; a 14-form mutation corpus and the full tracked-source scan (101 files) produce only diagnostics.
 
 ## [0.16.20] - 2026-12-25
 
@@ -104,7 +151,6 @@ The proof assistant evaluation found no recurring unresolved targets in the avai
 ## [0.16.1] - 2026-12-24
 
 Verification can model explicit NVM suspension points. Reports list assumptions and the fields that require fresh proofs after resumption. Runtime checks remain in place.
-
 ## [0.16.0] - 2026-12-24
 
 The seventh double-line merge into master. The dev line's verification work through v0.15.14 (independent examples and contract baselines, the verification CLI, NIDE contract folding and verification reports, loop invariants, interface promises, class invariants, exceptional exits, and dependency summaries) and the tensor-simd line's 278 commits (the 0.14.1–0.14.32 device and language-surface line: CUDA backend and device dispatch, tensor syntax and operations, interpolation expressions, direct-initialization retirement, value semantics and signature-based dispatch, plus the 0.15.0 stamps and their f1–f3 fixes) enter master as one release. Their per-section details stay under the [0.14.25]–[0.14.32], [0.15.0], [0.15.0.f1]–[0.15.0.f3] and [0.15.6]–[0.15.14] entries. The merged wire minor is 2.36, the host ABI is 17 and the device ABI is 3.
@@ -335,9 +381,6 @@ Tool authors can use `nlang::verification::Generate` from `<nlang/compiler/Verif
 
 Use `@requires` and `@ensures` before a function signature and `@assert(condition);` in a block. Ordinary builds check names and types without proving conditions, emitting checks or requiring Z3. Use `assert` for a runtime check.
 
-## [0.15.1] - 2026-12-21
-
-Established the verification baseline every later check builds on: runtime probes recorded NVM's real integer widths, overflow and short-circuit behavior from Debug and Release runs, the untouched `hello_project` compiles and runs cross-file with no solver ever started, and 45 offline logic queries compare the generated models against expected results. Ordinary builds run solver-free.
 ## [0.14.0] - 2026-12-21
 
 When the qualifier is a class or enum name and the member is missing, the compiler now has candidates to name. It searches the package's sub-modules for a same-named type declaring the member, and the diagnostic points at where the member actually lives: `"deepTotal" is a member of type 'Holder' in module 'tm.deep'; write 'tm.deep.Holder.deepTotal'`, with the import line for candidates not yet admitted. The candidate surface holds only members a qualified spelling can reach (class static fields and static methods, enum constants, interface static methods and constants) — instance members, constructors and visibility-refused types never appear in the note; a struct qualifier has no static member surface to name and takes a distinguishing wording instead. The release also carries the full audit of the dev-line merged code (v0.13.18–v0.13.24).
@@ -1194,6 +1237,75 @@ is. The module format and the exit codes are unchanged.
   §3.9.3). Widening `protected` to the other modules of its package is
   future work.
 
+## [0.13.13c] - 2026-12-01
+
+Middleware scope and route branches for the `web` package: a
+middleware can now attach to one route row or to one route table
+instead of only to the whole app, and `group` registers a mount row
+under a prefix and hands back the branch's own route table, so a
+whole API branch — its routes, its middlewares, its `:id` paths —
+is written relative to its prefix. The module format and the exit
+codes are unchanged, and this release lifts none of the `web`
+package's known limitations (§27.10).
+
+### Added
+
+- **Route-scoped middlewares and router groups.** `Route.use(func)`
+  and `Route.use(Middleware)` wrap the handler of the row they are
+  registered on, inside every wider layer; `Router.use(...)` wraps
+  exactly the requests that table answers — routed through the
+  `App` or called through `dispatch`/`serve` alike (§27.4).
+  `Router.group(prefix)` and `App.group(prefix)` register a mount
+  row under `prefix` and return the branch's own `Router`: rows
+  inside read `ctx.path` relative to the prefix while the full
+  requested path stays at `ctx.req.url.path`, and the branch's
+  middlewares wrap every row under it and nothing else (§27.5.1).
+- **Registrations hand back their row.** `on`, the verb shorthands
+  and `mount` now return the `Route` row they created — the handle
+  `Route.use` attaches a row-scoped middleware to (§27.5).
+
+### Changed
+
+- **Middleware chains are built at answer time.** The chain around
+  a handler is expanded from the table that is answering and the
+  row that was hit, not fixed when the app was assembled: one
+  request entering the same table twice runs that table's
+  middlewares twice, as two fresh segments, and a table closes its
+  own registration face at its first answer — a 404 or 405 miss
+  closes it too — before the chain expands, so a middleware that
+  tries to grow the table it is already running on is refused on
+  the spot (§27.5).
+
+## [0.14.19] - 2026-11-30
+
+### Changed
+
+- **Slice assignment accepts broadcast-compatible values** — the
+  value over `m[sel] = v` widens from exact shape to
+  broadcast-compatible (per-dim equal-or-1, right-aligned; the rank
+  stays exact and its rejection is named). The CPU walk reads the
+  value through broadcast strides — a dense [1,N] value carries no
+  zero stride of its own, and the shared odometer would have run off
+  its buffer — and a non-dense host value densifies before the CUDA
+  arm's flat staging path (which mis-reads any non-dense host value
+  today). The compound op= family has run the same rule since
+  0.14.17; assignment now matches, closing the 0.14.8 legacy.
+
+## [0.14.18] - 2026-11-30
+
+### Changed
+
+- **The cross-device staging bounce is pinned and ring-allocated** —
+  CopyStaged moves through a fixed-residency ring of eight pinned
+  host slots rented round-robin with zero CUDA calls (grow-to-fit
+  covers the request with one replacement allocation; the retired
+  slot group frees on the stream's tail). Concurrent bounces stop
+  sharing one slot and large transfers stop paying the host
+  re-allocation; slot reuse stays under the existing sync-read
+  contract. The rent path is capture-safe by construction,
+  groundwork for the graph capture surface (deferred to 0.14.19
+  after adversarial review).
+
 ## [0.13.14] - 2026-11-30
 
 Generics completion, part one: cross-module type signatures and
@@ -1291,75 +1403,6 @@ expected type through inference.
   (`"x" conflicts with an existing definition of the same name.`)
   for such variable pairs, alongside the existing
   module-variable-versus-function arm.
-
-## [0.13.13c] - 2026-12-01
-
-Middleware scope and route branches for the `web` package: a
-middleware can now attach to one route row or to one route table
-instead of only to the whole app, and `group` registers a mount row
-under a prefix and hands back the branch's own route table, so a
-whole API branch — its routes, its middlewares, its `:id` paths —
-is written relative to its prefix. The module format and the exit
-codes are unchanged, and this release lifts none of the `web`
-package's known limitations (§27.10).
-
-### Added
-
-- **Route-scoped middlewares and router groups.** `Route.use(func)`
-  and `Route.use(Middleware)` wrap the handler of the row they are
-  registered on, inside every wider layer; `Router.use(...)` wraps
-  exactly the requests that table answers — routed through the
-  `App` or called through `dispatch`/`serve` alike (§27.4).
-  `Router.group(prefix)` and `App.group(prefix)` register a mount
-  row under `prefix` and return the branch's own `Router`: rows
-  inside read `ctx.path` relative to the prefix while the full
-  requested path stays at `ctx.req.url.path`, and the branch's
-  middlewares wrap every row under it and nothing else (§27.5.1).
-- **Registrations hand back their row.** `on`, the verb shorthands
-  and `mount` now return the `Route` row they created — the handle
-  `Route.use` attaches a row-scoped middleware to (§27.5).
-
-### Changed
-
-- **Middleware chains are built at answer time.** The chain around
-  a handler is expanded from the table that is answering and the
-  row that was hit, not fixed when the app was assembled: one
-  request entering the same table twice runs that table's
-  middlewares twice, as two fresh segments, and a table closes its
-  own registration face at its first answer — a 404 or 405 miss
-  closes it too — before the chain expands, so a middleware that
-  tries to grow the table it is already running on is refused on
-  the spot (§27.5).
-
-## [0.14.19] - 2026-11-30
-
-### Changed
-
-- **Slice assignment accepts broadcast-compatible values** — the
-  value over `m[sel] = v` widens from exact shape to
-  broadcast-compatible (per-dim equal-or-1, right-aligned; the rank
-  stays exact and its rejection is named). The CPU walk reads the
-  value through broadcast strides — a dense [1,N] value carries no
-  zero stride of its own, and the shared odometer would have run off
-  its buffer — and a non-dense host value densifies before the CUDA
-  arm's flat staging path (which mis-reads any non-dense host value
-  today). The compound op= family has run the same rule since
-  0.14.17; assignment now matches, closing the 0.14.8 legacy.
-
-## [0.14.18] - 2026-11-30
-
-### Changed
-
-- **The cross-device staging bounce is pinned and ring-allocated** —
-  CopyStaged moves through a fixed-residency ring of eight pinned
-  host slots rented round-robin with zero CUDA calls (grow-to-fit
-  covers the request with one replacement allocation; the retired
-  slot group frees on the stream's tail). Concurrent bounces stop
-  sharing one slot and large transfers stop paying the host
-  re-allocation; slot reuse stays under the existing sync-read
-  contract. The rent path is capture-safe by construction,
-  groundwork for the graph capture surface (deferred to 0.14.19
-  after adversarial review).
 
 ## [0.13.13b] - 2026-11-30
 
@@ -1739,7 +1782,7 @@ lines' release days; read them together with this one.
   with the socket, and the pump and the producer both wake with
   `ChannelClosedException`.
 
-## [0.14.10] - 2026-11-26
+## [0.14.10]
 
 The Linux port — the core toolchain (compiler, VM, debugger, the
 ncc/nvm/ndb tools, the standard library and the tensor package with
@@ -2040,152 +2083,6 @@ alongside this one.
   Only a name that genuinely is a module path is told `is not
   imported` now; a missing member of a reached type reads as a
   missing member.
-
-## [0.13.11] - 2026-11-15
-
-The JSON library: a `json` package that reads, edits and writes JSON
-text, written in NLang itself and shipped in the preset package. This
-release also settles two language-surface items the library needed and
-fixes four defects it uncovered.
-
-### Added
-
-- **The `json` package** — `json.parse(text)` turns one JSON document
-  into a tree of `JsonValue` nodes; `serialize()` writes a tree back as
-  compact one-line text and `serialize(spaces)` renders the indented
-  form (spaces per level, a value of 0 or less stays compact).
-  `toString()` shows the same text as `serialize()`.
-- **Reading a document** — `kind()` answers which of `JsonKind`'s six
-  kinds a node holds, and the typed accessors (`getString`, `getBool`,
-  `getLong`, `getInt`, `getDouble`, `getObject`, `getArray`) answer for
-  the kind that is there and raise `JsonException` naming the kind when
-  asked for another. `JsonArray` gives `add` (six value types), `get`,
-  `set`, `removeAt` and `length`; `JsonObject` gives `put` (six value
-  types), `get`, `has`, `remove`, `names` and `count`.
-- **Building a document** — the scalars are constructible directly
-  (`JsonNull()`, `JsonBool(true)`, `JsonNumber(7)`, `JsonString("s")`),
-  so a tree can be assembled without parsing anything first.
-- **A strict grammar with located errors** — the grammar is RFC 8259
-  read strictly: no comments, no trailing commas, no leading `+` or
-  leading-zero integers, no `NaN` or `Infinity`, and the literals
-  `true`, `false` and `null` only in lower case. Every violation raises
-  a catchable `JsonException` whose message carries the byte offset of
-  the offending byte, so the position still holds after re-reading the
-  file.
-- **Numbers keep their source text** — a number parsed from text
-  serializes back with the exact characters it was written with (`1.0`,
-  `1e3`, `-0`, a 30-digit integer); `getLong` and `getInt` answer exact
-  whole values inside their own range, and the `JsonException` they
-  raise names what failed — a value outside the range or a value with a
-  fraction — while `getDouble` answers for every number. An
-  exponent past `double` range (`1e999`) is rejected where it is found.
-  A `JsonNumber` built from a non-finite `double` refuses to serialize:
-  JSON has no such literal.
-- **Text round-trips through escapes** — `parse` composes a `\uXXXX`
-  surrogate pair into the character it names and turns a lone half
-  surrogate into the replacement character U+FFFD; `serialize()` escapes
-  only the double quote, the backslash and bytes below `0x20`, so every
-  other byte, UTF-8 sequences included, passes through as it came.
-- **A duplicate key keeps one place** — the last value written wins, and
-  the key keeps the position where it first appeared, so re-serializing
-  a document preserves the original key order.
-- **Depth is a catchable error in both directions** — `JsonText.MAX_DEPTH`
-  (200) bounds nesting while parsing and while serializing, so a
-  pathologically deep document fails as `JsonException` instead of
-  exhausting the VM's frames, which is a host-level error no `catch`
-  reaches.
-- **A tour example** — `examples/json_tour.n` parses a document, reads a
-  node by kind, edits the tree and writes it back in both the compact
-  and the indented form; §26.1 shows the same program with the output it
-  prints.
-
-### Changed
-
-- **`as` now spells widenings as well as narrowings.** An explicit cast
-  between scalar primitives used to be accepted only when it narrowed,
-  so a `long` → `double` conversion a program genuinely intended had no
-  spelling that silenced the precision-loss warning. `as` now takes any
-  pair of scalar types whose conversion the implicit rules already
-  allow — the conversion is the same one, the cast only says it is
-  meant. An `enum` member on the left of `as` collapses to the `int` it
-  already is at runtime, so `Colour.Red as double` needs no detour
-  through an `int` variable.
-- **A native extension receives its strings by byte length (the native
-  ABI moves to 13).** Every string parameter now arrives with an
-  `int64_t` content length beside it and every string result leaves
-  with an `int64_t*` out length, and a NUL byte is ordinary string
-  content on both sides: `io.toBytes`/`io.fromBytes` and
-  `TcpStream.readLine` round-trip a string that contains a NUL, where
-  the NUL used to cut the text short. A returned buffer stays
-  NUL-terminated as a convenience only; the length is the content
-  boundary. The C++ wrappers keep taking and returning `std::string`,
-  but all native modules must be rebuilt for ABI 13. Extensions that
-  read the host function table directly must also update their callback
-  signatures; the ABI chapter lists them.
-- **An internal type name is no longer a type spelling.** The runtime's
-  internal type names — `Int32`, `UInt32`, `ULong`, `Float`, `String`,
-  `Void`, `Type` among them — are the display spellings the rendered
-  signatures print; a program could
-  also use them as types, because the mirror the compiler
-  builds of the runtime's builtin types indexed those names in the
-  global namespace. Some of them compiled into something that then
-  failed at load: `Void v;` named a type with no value representation,
-  and `Type t;` reached the generic instantiation layer, which defines
-  no spelling for a metaclass, so the module was refused only once it
-  was running. Those names now resolve like any undeclared name
-  (`Cannot resolve the field: Void.`), because the types of the language
-  are its keywords and numeric aliases (§1.4) together with the names a
-  program declares: write `int` or `int32`, write `string`, and write
-  the declared class, interface, struct or enum name. The preset
-  package's own face classes keep the messages they already had —
-  `"String" is a builtin face class; it cannot be used as a type. Use
-  the string keyword instead.` — because those names come from
-  declarations, not from the mirror.
-
-### Fixed
-
-- **Constructor arguments of a widened type carry the right value.** An
-  `int` actual for a `long` or `double` formal (and a `long` actual for
-  a `double` formal) was staged into the call slot at the argument's own
-  width, so the rest of the slot kept whatever the previous expression
-  left there: a `Box(42)` written just after a call returning a `double`
-  received a stale high half. Bare constructor calls, direct
-  initialization, struct spellings, `super(...)` and module-qualified
-  construction now stage every actual at the formal's declared width.
-- **A class method declared after an abstract member links again.** A
-  consumer that reads a class from source — which is how every shipped
-  package arrives — numbered the class's methods without counting its
-  abstract members, so each method declared after one came out one row
-  short: `nlink` refused the call with "provides no member with that
-  signature", and where a name and an arity coincidentally matched it
-  silently bound the wrong method. An abstract member now occupies its
-  method-table row in the consumer's count as it does in the provider's.
-- **A function type with no return value inside a type argument
-  loads.** `List<func<void, Ctx>>` — a list of functions taking a `Ctx`
-  and returning no value — compiled, and then the whole module was
-  refused at start-up with "corrupt descriptor spelling: unresolved
-  link key '?'": a type argument has to be spelled into the
-  instantiation record, and the compiler and the
-  virtual machine each kept their own list of the spellings, with
-  `void` on neither. The compiler wrote the placeholder `?` for the
-  `void` it could not name and the loader, which had never seen `?`,
-  rejected the image. The two now read one shared table, so a type
-  argument the compiler cannot spell is a compile-time contract
-  violation instead of a record the virtual machine can only refuse
-  after the image is written.
-- **An interface-typed field or local keeps its object alive.** A class
-  field, local or parameter declared with an interface type reached the
-  collector as an integer rather than as an object reference: the
-  classifier mapping a declared type to a runtime type kind answered for
-  class, struct and enum declarations and had no answer for `interface`,
-  so it fell back to the integer. The collector skipped the slot and
-  freed the receiver as soon as a collection ran, and the program then
-  died on the next call with `method not found: …` — the slot named a
-  record the allocator had already handed out again. An interface-typed
-  slot now classifies as an object reference (an interface value is an
-  instance of a class that implements it), and a declared type with no
-  answer in that classifier fails the build naming the kind instead of
-  degrading to an integer and losing the object.
 
 ## [0.13.10] - 2026-11-22
 
@@ -2714,6 +2611,152 @@ deployment detail, not a program detail.
 - The CUDA plugin needs the CUDA 12.6 toolchain at build time and a
   compatible driver at run time; the host runtime itself has no GPU
   dependency.
+## [0.13.11] - 2026-11-15
+
+The JSON library: a `json` package that reads, edits and writes JSON
+text, written in NLang itself and shipped in the preset package. This
+release also settles two language-surface items the library needed and
+fixes four defects it uncovered.
+
+### Added
+
+- **The `json` package** — `json.parse(text)` turns one JSON document
+  into a tree of `JsonValue` nodes; `serialize()` writes a tree back as
+  compact one-line text and `serialize(spaces)` renders the indented
+  form (spaces per level, a value of 0 or less stays compact).
+  `toString()` shows the same text as `serialize()`.
+- **Reading a document** — `kind()` answers which of `JsonKind`'s six
+  kinds a node holds, and the typed accessors (`getString`, `getBool`,
+  `getLong`, `getInt`, `getDouble`, `getObject`, `getArray`) answer for
+  the kind that is there and raise `JsonException` naming the kind when
+  asked for another. `JsonArray` gives `add` (six value types), `get`,
+  `set`, `removeAt` and `length`; `JsonObject` gives `put` (six value
+  types), `get`, `has`, `remove`, `names` and `count`.
+- **Building a document** — the scalars are constructible directly
+  (`JsonNull()`, `JsonBool(true)`, `JsonNumber(7)`, `JsonString("s")`),
+  so a tree can be assembled without parsing anything first.
+- **A strict grammar with located errors** — the grammar is RFC 8259
+  read strictly: no comments, no trailing commas, no leading `+` or
+  leading-zero integers, no `NaN` or `Infinity`, and the literals
+  `true`, `false` and `null` only in lower case. Every violation raises
+  a catchable `JsonException` whose message carries the byte offset of
+  the offending byte, so the position still holds after re-reading the
+  file.
+- **Numbers keep their source text** — a number parsed from text
+  serializes back with the exact characters it was written with (`1.0`,
+  `1e3`, `-0`, a 30-digit integer); `getLong` and `getInt` answer exact
+  whole values inside their own range, and the `JsonException` they
+  raise names what failed — a value outside the range or a value with a
+  fraction — while `getDouble` answers for every number. An
+  exponent past `double` range (`1e999`) is rejected where it is found.
+  A `JsonNumber` built from a non-finite `double` refuses to serialize:
+  JSON has no such literal.
+- **Text round-trips through escapes** — `parse` composes a `\uXXXX`
+  surrogate pair into the character it names and turns a lone half
+  surrogate into the replacement character U+FFFD; `serialize()` escapes
+  only the double quote, the backslash and bytes below `0x20`, so every
+  other byte, UTF-8 sequences included, passes through as it came.
+- **A duplicate key keeps one place** — the last value written wins, and
+  the key keeps the position where it first appeared, so re-serializing
+  a document preserves the original key order.
+- **Depth is a catchable error in both directions** — `JsonText.MAX_DEPTH`
+  (200) bounds nesting while parsing and while serializing, so a
+  pathologically deep document fails as `JsonException` instead of
+  exhausting the VM's frames, which is a host-level error no `catch`
+  reaches.
+- **A tour example** — `examples/json_tour.n` parses a document, reads a
+  node by kind, edits the tree and writes it back in both the compact
+  and the indented form; §26.1 shows the same program with the output it
+  prints.
+
+### Changed
+
+- **`as` now spells widenings as well as narrowings.** An explicit cast
+  between scalar primitives used to be accepted only when it narrowed,
+  so a `long` → `double` conversion a program genuinely intended had no
+  spelling that silenced the precision-loss warning. `as` now takes any
+  pair of scalar types whose conversion the implicit rules already
+  allow — the conversion is the same one, the cast only says it is
+  meant. An `enum` member on the left of `as` collapses to the `int` it
+  already is at runtime, so `Colour.Red as double` needs no detour
+  through an `int` variable.
+- **A native extension receives its strings by byte length (the native
+  ABI moves to 13).** Every string parameter now arrives with an
+  `int64_t` content length beside it and every string result leaves
+  with an `int64_t*` out length, and a NUL byte is ordinary string
+  content on both sides: `io.toBytes`/`io.fromBytes` and
+  `TcpStream.readLine` round-trip a string that contains a NUL, where
+  the NUL used to cut the text short. A returned buffer stays
+  NUL-terminated as a convenience only; the length is the content
+  boundary. The C++ wrappers keep taking and returning `std::string`,
+  but all native modules must be rebuilt for ABI 13. Extensions that
+  read the host function table directly must also update their callback
+  signatures; the ABI chapter lists them.
+- **An internal type name is no longer a type spelling.** The runtime's
+  internal type names — `Int32`, `UInt32`, `ULong`, `Float`, `String`,
+  `Void`, `Type` among them — are the display spellings the rendered
+  signatures print; a program could
+  also use them as types, because the mirror the compiler
+  builds of the runtime's builtin types indexed those names in the
+  global namespace. Some of them compiled into something that then
+  failed at load: `Void v;` named a type with no value representation,
+  and `Type t;` reached the generic instantiation layer, which defines
+  no spelling for a metaclass, so the module was refused only once it
+  was running. Those names now resolve like any undeclared name
+  (`Cannot resolve the field: Void.`), because the types of the language
+  are its keywords and numeric aliases (§1.4) together with the names a
+  program declares: write `int` or `int32`, write `string`, and write
+  the declared class, interface, struct or enum name. The preset
+  package's own face classes keep the messages they already had —
+  `"String" is a builtin face class; it cannot be used as a type. Use
+  the string keyword instead.` — because those names come from
+  declarations, not from the mirror.
+
+### Fixed
+
+- **Constructor arguments of a widened type carry the right value.** An
+  `int` actual for a `long` or `double` formal (and a `long` actual for
+  a `double` formal) was staged into the call slot at the argument's own
+  width, so the rest of the slot kept whatever the previous expression
+  left there: a `Box(42)` written just after a call returning a `double`
+  received a stale high half. Bare constructor calls, direct
+  initialization, struct spellings, `super(...)` and module-qualified
+  construction now stage every actual at the formal's declared width.
+- **A class method declared after an abstract member links again.** A
+  consumer that reads a class from source — which is how every shipped
+  package arrives — numbered the class's methods without counting its
+  abstract members, so each method declared after one came out one row
+  short: `nlink` refused the call with "provides no member with that
+  signature", and where a name and an arity coincidentally matched it
+  silently bound the wrong method. An abstract member now occupies its
+  method-table row in the consumer's count as it does in the provider's.
+- **A function type with no return value inside a type argument
+  loads.** `List<func<void, Ctx>>` — a list of functions taking a `Ctx`
+  and returning no value — compiled, and then the whole module was
+  refused at start-up with "corrupt descriptor spelling: unresolved
+  link key '?'": a type argument has to be spelled into the
+  instantiation record, and the compiler and the
+  virtual machine each kept their own list of the spellings, with
+  `void` on neither. The compiler wrote the placeholder `?` for the
+  `void` it could not name and the loader, which had never seen `?`,
+  rejected the image. The two now read one shared table, so a type
+  argument the compiler cannot spell is a compile-time contract
+  violation instead of a record the virtual machine can only refuse
+  after the image is written.
+- **An interface-typed field or local keeps its object alive.** A class
+  field, local or parameter declared with an interface type reached the
+  collector as an integer rather than as an object reference: the
+  classifier mapping a declared type to a runtime type kind answered for
+  class, struct and enum declarations and had no answer for `interface`,
+  so it fell back to the integer. The collector skipped the slot and
+  freed the receiver as soon as a collection ran, and the program then
+  died on the next call with `method not found: …` — the slot named a
+  record the allocator had already handed out again. An interface-typed
+  slot now classifies as an object reference (an interface value is an
+  instance of a class that implements it), and a declared type with no
+  answer in that classifier fails the build naming the kind instead of
+  degrading to an integer and losing the object.
+
 ## [0.13.8] - 2026-11-15
 
 Terminology pass over the generic machinery, per
@@ -2790,6 +2833,93 @@ instantiation families.
   by several visible packages is an ambiguity error naming every
   owner's package, and spelling-key interning hard-fails on a
   duplicate key.
+
+## [0.13.3] - 2026-11-13
+
+The abstract-and-generic-interfaces release: bodyless method
+declarations become abstract methods, and interfaces join the
+generic system.
+
+### Added
+
+- **Abstract methods.** A method declaration with no body — the
+  parameter list followed by `;` — declares an abstract method.
+  There is no `abstract` keyword; the missing body is the
+  declaration, and abstract implies virtual: the method participates
+  in dynamic dispatch like any virtual method, and an implementing
+  method in a subclass follows the ordinary override rules. A class
+  that declares or inherits an unimplemented abstract method is an
+  abstract class; instantiating one is a compile-time error that
+  names the first unmet obligation (`Cannot instantiate the abstract
+  class "Shape": the abstract method "area" has no implementation.`).
+  Constructors (`The constructor of "Rect" cannot be abstract`) and
+  `static` methods (`The static method "lookup" cannot be abstract`)
+  reject the abstract declaration; `native` declarations are never
+  abstract.
+- **Abstract methods across modules.** Abstract declarations cross
+  compile units as signature-only records: a base class in an
+  imported module may declare abstract methods, and a subclass in
+  the importing unit must implement them under the same contract.
+  The runtime additionally raises `NLang VM: abstract method ...
+  has no implementation.` for artifacts outside the compiler
+  invariant.
+- **Generic interfaces.** An interface may declare type parameters
+  (`interface Pair<T, U> { ... }`): instance members stay abstract
+  signatures and may use the parameters in their types; static
+  methods carry bodies and compile once against the parameters. A
+  class implements an instantiation — `class Both implements
+  Pair<int, string>` — with every signature checked against the
+  substituted types; each instantiation is a distinct interface
+  type, and one class may implement several. Statics are called
+  through the instantiation spelling (`Pair<int, string>.echo(7)`),
+  at cross-module call sites the same way. An interface constant
+  cannot take a type parameter as its type, and a `T`-typed formal
+  carries no default value.
+
+### Changed
+
+- **Numeric width aliases for every numeric primitive.** The fixed
+  alias spellings cover the whole numeric family — `int8`/`uint8`,
+  `int16`/`uint16`, `int32`/`uint32`, `int64`/`uint64`, `fp32`,
+  `fp64` — each naming its primitive by width as a pure spelling
+  layer; diagnostics and `typeName` always print the canonical name
+  (`typeName(int32)` is `"int"`). The first cut within this release
+  (`int32`, `int64`, `fp32`, `fp64`) was the examples, not the set;
+  the family widened to every numeric primitive before shipping.
+- **`elseif` and `state` are no longer reserved words.** The two
+  words date from an abandoned syntax experiment and appeared in no
+  grammar production; both lex as plain identifiers now.
+
+### Fixed
+
+- **Calls whose comparison arguments collide with the instantiation
+  spelling.** `both(a < b, c > (d))` was misread as a generic
+  construction; the misread creation's source bytes are now
+  re-read as comparisons and spliced back into the call, and a
+  comparison re-read that does not parse keeps the named 0.13.2
+  diagnostic as the fallback.
+- **Array creation over a type parameter is rejected at the
+  creation site.** `new T[4]` in expression position slipped past
+  the compile-time gate (the declaration position `T[] x;` was and
+  stays legal); the creation form now reports the element-kind
+  error.
+- **Generic casts and instantiation serialization in a host that
+  compiles and runs in one process.** `ncc program.n` (compile and
+  run in-process) walked generic as-cast super chains and
+  instantiation serialization through stale compile-time descriptor
+  state — a correct cast was rejected (``invalid cast - expected `X.Base`, got `Dog```)
+  or the run crashed. The compile backend
+  now keys descriptor table rows by spelling without touching the
+  runtime intern pool, so every run resolves its descriptors
+  against the linked module. The same program through
+  `ncc build` + `nvm` was unaffected.
+
+### ABI
+
+- `.ncu` minor bumped v2.17 → v2.19: every function record gains an
+  abstract flag byte (v2.18), and every interface record gains a
+  generic-declaration tail (v2.19). Modules compiled by older ncc
+  are refused; every `.ncu` recompiles with the current ncc.
 
 ## [0.13.7] - 2026-11-12
 
@@ -2956,172 +3086,6 @@ without a single element loop.
   both the single-connection and the high-concurrency rung, the
   acceptance gate for this version.
 
-## [0.13.5] - 2026-11-09
-
-### Added
-
-- **`http` package.** HTTP/1.1 in NLang source on top of `net`, with
-  no native code of its own: the message model
-  `HttpRequest`/`HttpResponse`/`HttpHeaders` and the hardened
-  `HttpParser`, `HttpServer` (one thread per connection; the
-  non-blocking `start()` for tests and the blocking `serve()` for a
-  standalone server; hardened 400/408/413/417/431/500/503/505
-  answers), `HttpClient` (a connection pool per origin, redirects,
-  separate connect/read/call timeouts, default headers) with
-  `request`/`open`/`close`, the requests-style free functions
-  `get`/`post`/`put`/`del`/`request` and the shared `defaultClient()`
-  they run on, and `HttpException` carrying the response `status`.
-- **Streaming bodies.** `HttpBodyReader`
-  (`read`/`readAll`/`bodyText`/`close`/`drain`) for a request body, a
-  bounded `Channel<byte[]>` as `HttpResponse.bodyChannel` — a blocked
-  `send` is backpressure — and `HttpClient.open()` to read a response
-  chunk by chunk, whose `close` hands the connection back to the pool.
-  A failed write closes the channel, so the producer's next `send`
-  raises `ChannelClosedException` and a client that has gone away
-  stops the work it was causing.
-- **`gzip` package.** `compress`/`decompress` over a whole byte buffer
-  (RFC 1952, carrying the DEFLATE codec of RFC 1951) and
-  `GzipException`, served by the new `nlang_gzip` native module with
-  the zlib codec compiled into it.
-- **Examples.** `http_hello.n`, `http_conc_bench.n` (1000 concurrent
-  workers sending 1000 requests through one client capped at 4 pooled
-  keep-alive connections, so pool waiting is exercised too) and
-  `http_sse.n` (server-sent events: chunked framing done by hand, and a
-  handler that stops when the client goes).
-
-### Fixed
-
-- **`url` keeps an authority carried only by a port.** `toString` and
-  the RFC 3986 §5.3 reassembly in `resolve` now share one authority
-  predicate, so `http://:8080/p` and a `resolve("//:80")` base survive
-  the round trip instead of losing the `//`.
-- **`DateTime.parse` requires plain digits in every field.** `toInt`
-  accepts a leading sign, and a parser that walks the string by position
-  cannot lean on that: `T-1:00` used to normalize silently into the
-  previous day, and a signed year was padded to text `parse` can never
-  read back. Each field must now be all digits, or the parse raises
-  `DateTimeException`.
-
-## [0.13.4] - 2026-11-08
-
-### Added
-
-- **`system` package.** `wallMs`/`monoMs` clocks (served by the new
-  `nlang_system` native module) and the `DateTime` UTC calendar type.
-- **`String` methods.** `indexOf(sub, from)`, `toInt(radix)` and
-  `equalsIgnoreCase(other)`.
-- **`io` Base64 codecs.** `base64Encode`/`base64Decode`/
-  `base64UrlEncode`/`base64UrlDecode`.
-- **`url` package.** RFC 3986 `Url` (parse/resolve/toString/
-  queryParams/encodeQuery) and the `percentEncode`/`percentDecode`/
-  `formEncode`/`formDecode` component codecs.
-- **`string.EMPTY`.** The named constant for the empty string `""`,
-  declared on the `String` prelude class.
-
-### Changed
-
-- **`io.nowMs` moved to `system.monoMs`.** The clock face belongs to
-  `system`, not `io`.
-- **null is no longer a string value.** `string` is a builtin value
-  type and its value domain excludes null (null remains the empty
-  reference of the reference types). Writing the null literal in a
-  string-typed position — initialization, assignment, argument
-  passing, return, comparison, case label, concatenation, static
-  const initializer — is now a compile error; it was previously
-  accepted and read as the empty string everywhere. The empty string
-  is `""` / `string.EMPTY`, and an uninitialized string defaults to
-  `""`. A native function declared to return `string` that hands
-  back a null handle now raises a host-level run-time error, and
-  every string-typed slot — locals, fields, array elements —
-  defaults to `""` instead of a null handle.
-
-## [0.13.3] - 2026-11-13
-
-The abstract-and-generic-interfaces release: bodyless method
-declarations become abstract methods, and interfaces join the
-generic system.
-
-### Added
-
-- **Abstract methods.** A method declaration with no body — the
-  parameter list followed by `;` — declares an abstract method.
-  There is no `abstract` keyword; the missing body is the
-  declaration, and abstract implies virtual: the method participates
-  in dynamic dispatch like any virtual method, and an implementing
-  method in a subclass follows the ordinary override rules. A class
-  that declares or inherits an unimplemented abstract method is an
-  abstract class; instantiating one is a compile-time error that
-  names the first unmet obligation (`Cannot instantiate the abstract
-  class "Shape": the abstract method "area" has no implementation.`).
-  Constructors (`The constructor of "Rect" cannot be abstract`) and
-  `static` methods (`The static method "lookup" cannot be abstract`)
-  reject the abstract declaration; `native` declarations are never
-  abstract.
-- **Abstract methods across modules.** Abstract declarations cross
-  compile units as signature-only records: a base class in an
-  imported module may declare abstract methods, and a subclass in
-  the importing unit must implement them under the same contract.
-  The runtime additionally raises `NLang VM: abstract method ...
-  has no implementation.` for artifacts outside the compiler
-  invariant.
-- **Generic interfaces.** An interface may declare type parameters
-  (`interface Pair<T, U> { ... }`): instance members stay abstract
-  signatures and may use the parameters in their types; static
-  methods carry bodies and compile once against the parameters. A
-  class implements an instantiation — `class Both implements
-  Pair<int, string>` — with every signature checked against the
-  substituted types; each instantiation is a distinct interface
-  type, and one class may implement several. Statics are called
-  through the instantiation spelling (`Pair<int, string>.echo(7)`),
-  at cross-module call sites the same way. An interface constant
-  cannot take a type parameter as its type, and a `T`-typed formal
-  carries no default value.
-
-### Changed
-
-- **Numeric width aliases for every numeric primitive.** The fixed
-  alias spellings cover the whole numeric family — `int8`/`uint8`,
-  `int16`/`uint16`, `int32`/`uint32`, `int64`/`uint64`, `fp32`,
-  `fp64` — each naming its primitive by width as a pure spelling
-  layer; diagnostics and `typeName` always print the canonical name
-  (`typeName(int32)` is `"int"`). The first cut within this release
-  (`int32`, `int64`, `fp32`, `fp64`) was the examples, not the set;
-  the family widened to every numeric primitive before shipping.
-- **`elseif` and `state` are no longer reserved words.** The two
-  words date from an abandoned syntax experiment and appeared in no
-  grammar production; both lex as plain identifiers now.
-
-### Fixed
-
-- **Calls whose comparison arguments collide with the instantiation
-  spelling.** `both(a < b, c > (d))` was misread as a generic
-  construction; the misread creation's source bytes are now
-  re-read as comparisons and spliced back into the call, and a
-  comparison re-read that does not parse keeps the named 0.13.2
-  diagnostic as the fallback.
-- **Array creation over a type parameter is rejected at the
-  creation site.** `new T[4]` in expression position slipped past
-  the compile-time gate (the declaration position `T[] x;` was and
-  stays legal); the creation form now reports the element-kind
-  error.
-- **Generic casts and instantiation serialization in a host that
-  compiles and runs in one process.** `ncc program.n` (compile and
-  run in-process) walked generic as-cast super chains and
-  instantiation serialization through stale compile-time descriptor
-  state — a correct cast was rejected (``invalid cast - expected `X.Base`, got `Dog```)
-  or the run crashed. The compile backend
-  now keys descriptor table rows by spelling without touching the
-  runtime intern pool, so every run resolves its descriptors
-  against the linked module. The same program through
-  `ncc build` + `nvm` was unaffected.
-
-### ABI
-
-- `.ncu` minor bumped v2.17 → v2.19: every function record gains an
-  abstract flag byte (v2.18), and every interface record gains a
-  generic-declaration tail (v2.19). Modules compiled by older ncc
-  are refused; every `.ncu` recompiles with the current ncc.
-
 ## [0.13.2] - 2026-11-12
 
 Deferred-polish pass on the 0.13.1a generic completion.
@@ -3275,6 +3239,85 @@ instantiation-distinguishing casts.
   refuses 2.15-and-older images.
 - `typeName` is now a reserved word — a program that uses it as an
   identifier must rename it.
+
+## [0.13.5] - 2026-11-09
+
+### Added
+
+- **`http` package.** HTTP/1.1 in NLang source on top of `net`, with
+  no native code of its own: the message model
+  `HttpRequest`/`HttpResponse`/`HttpHeaders` and the hardened
+  `HttpParser`, `HttpServer` (one thread per connection; the
+  non-blocking `start()` for tests and the blocking `serve()` for a
+  standalone server; hardened 400/408/413/417/431/500/503/505
+  answers), `HttpClient` (a connection pool per origin, redirects,
+  separate connect/read/call timeouts, default headers) with
+  `request`/`open`/`close`, the requests-style free functions
+  `get`/`post`/`put`/`del`/`request` and the shared `defaultClient()`
+  they run on, and `HttpException` carrying the response `status`.
+- **Streaming bodies.** `HttpBodyReader`
+  (`read`/`readAll`/`bodyText`/`close`/`drain`) for a request body, a
+  bounded `Channel<byte[]>` as `HttpResponse.bodyChannel` — a blocked
+  `send` is backpressure — and `HttpClient.open()` to read a response
+  chunk by chunk, whose `close` hands the connection back to the pool.
+  A failed write closes the channel, so the producer's next `send`
+  raises `ChannelClosedException` and a client that has gone away
+  stops the work it was causing.
+- **`gzip` package.** `compress`/`decompress` over a whole byte buffer
+  (RFC 1952, carrying the DEFLATE codec of RFC 1951) and
+  `GzipException`, served by the new `nlang_gzip` native module with
+  the zlib codec compiled into it.
+- **Examples.** `http_hello.n`, `http_conc_bench.n` (1000 concurrent
+  workers sending 1000 requests through one client capped at 4 pooled
+  keep-alive connections, so pool waiting is exercised too) and
+  `http_sse.n` (server-sent events: chunked framing done by hand, and a
+  handler that stops when the client goes).
+
+### Fixed
+
+- **`url` keeps an authority carried only by a port.** `toString` and
+  the RFC 3986 §5.3 reassembly in `resolve` now share one authority
+  predicate, so `http://:8080/p` and a `resolve("//:80")` base survive
+  the round trip instead of losing the `//`.
+- **`DateTime.parse` requires plain digits in every field.** `toInt`
+  accepts a leading sign, and a parser that walks the string by position
+  cannot lean on that: `T-1:00` used to normalize silently into the
+  previous day, and a signed year was padded to text `parse` can never
+  read back. Each field must now be all digits, or the parse raises
+  `DateTimeException`.
+
+## [0.13.4] - 2026-11-08
+
+### Added
+
+- **`system` package.** `wallMs`/`monoMs` clocks (served by the new
+  `nlang_system` native module) and the `DateTime` UTC calendar type.
+- **`String` methods.** `indexOf(sub, from)`, `toInt(radix)` and
+  `equalsIgnoreCase(other)`.
+- **`io` Base64 codecs.** `base64Encode`/`base64Decode`/
+  `base64UrlEncode`/`base64UrlDecode`.
+- **`url` package.** RFC 3986 `Url` (parse/resolve/toString/
+  queryParams/encodeQuery) and the `percentEncode`/`percentDecode`/
+  `formEncode`/`formDecode` component codecs.
+- **`string.EMPTY`.** The named constant for the empty string `""`,
+  declared on the `String` prelude class.
+
+### Changed
+
+- **`io.nowMs` moved to `system.monoMs`.** The clock face belongs to
+  `system`, not `io`.
+- **null is no longer a string value.** `string` is a builtin value
+  type and its value domain excludes null (null remains the empty
+  reference of the reference types). Writing the null literal in a
+  string-typed position — initialization, assignment, argument
+  passing, return, comparison, case label, concatenation, static
+  const initializer — is now a compile error; it was previously
+  accepted and read as the empty string everywhere. The empty string
+  is `""` / `string.EMPTY`, and an uninitialized string defaults to
+  `""`. A native function declared to return `string` that hands
+  back a null handle now raises a host-level run-time error, and
+  every string-typed slot — locals, fields, array elements —
+  defaults to `""` instead of a null handle.
 
 ## [0.13.0] - 2026-11-08
 
@@ -3989,6 +4032,150 @@ prelude) and user-defined generics.
   (rejected), ncc stdout flushing, and unobserved subtask failure
   reporting, merged from master's 0.10.12-0.10.20 batch.
 
+## [0.11.0] - 2026-10-28
+
+### Added
+
+- **`Promise<T>` — a manual completion source for `Future`** — when the
+  value does not come from a spawned function (bridging an external
+  event, converging several producers), `Promise()` mints a
+  completion-source handle and `future()` hands out its `Future<T>`
+  view, usable everywhere a spawned `Future` is. `complete(value)`
+  finishes it atomically under the scheduler lock — the first caller
+  wins, racing losers return `false`; `completeExceptionally(e)` fails
+  it with the caller's exception object; both may be called from any
+  context. The backing context is born parked (never scheduled), so
+  `get()`/`isDone()` on the result behave exactly like on a spawned
+  task's `Future`, and an unobserved exceptional completion reaches the
+  run-end report. `Promise<T>` is declared as ordinary generic source in
+  the prelude (`stdlib/builtins.n`) — the first built-in class shipped
+  as a declared generic (user-defined generic classes remain
+  unsupported).
+- **`Future.selectAny(futures)` — multi-way waiting** — the first
+  static face on a built-in generic type name. `Future.selectAny` takes
+  an array of `Future` values, parks the caller until any member
+  decides, and delivers the winning index (the smallest one when
+  several are already decided). A failed member counts as decided —
+  observation of its value domain belongs to `get()`, and unobserved
+  failures still reach the run-end report. Duplicated members are
+  legal; losers keep running; the natural pre-selectAny workaround (one
+  spawned waiter per source converging through a channel) remains
+  available and behaves the same. Checked at runtime: empty array,
+  `null` member, uninitialized handle, a `Future` awaited by its own
+  context (uncatchable fatal, the `get` self-await shape), and a
+  ceiling on the wait-set size.
+
+### Fixed
+
+- **A second in-process build no longer corrupts the first** — the
+  generic-instance registry was process-global state keyed by raw
+  pointers and per-build unit indices, so an embedder or test host
+  building a second module in one process silently poisoned the first
+  build's instances. The registry now lives in the per-build
+  `ModuleRegistry` and owns every minted instance node.
+
+## [0.10.22] - 2026-10-27
+
+### Added
+
+- **`AtomicInt` — the declared atomic-integer class** — lock-free
+  single-value primitives for cross-carrier shared state: `load`,
+  `store`, `getAndSet` (returns the previous value), `compareExchange`
+  (CAS: equals-expect sets and returns true), and the add family with
+  the Java `getAndX`/`xAndGet` naming convention (old/new), plus both
+  increment faces. Counters, flags and sequence numbers no longer need
+  a coarse mutex; a four-task four-carrier increment test lands exactly
+  (10000/10000), and the CAS-as-flag race crowns exactly one winner.
+  No method parks — all stay legal inside a re-entrant evaluation.
+  Declared in the prelude package like the other handle classes — no
+  import. Manual page (zh+en) covers the choice guide against Mutex,
+  the counter and flag shapes, and the Java naming note.
+
+## [0.10.21] - 2026-10-27
+
+### Added
+
+- **`ReentrantMutex` — the declared reentrant companion to `Mutex`** —
+  the owning context's `lock()`/`tryLock()` increment a per-owner hold
+  count and never park; `unlock()` decrements and releases only at
+  zero, handing the FIFO-front waiter a fresh count of 1. This removes
+  the easiest `Mutex` trap: composed methods (a public method locking
+  the same lock a callee also locks) and recursive locking bodies
+  self-deadlock a plain `Mutex` but complete cleanly here — the
+  Python `threading.RLock` / Java `ReentrantLock` model. The plain
+  `Mutex` keeps its non-reentrant rules (its self-relock deadlock
+  report stays a useful design-bug signal); contended parking reuses
+  the same Sync-domain handshake, stamped-waiter discipline and
+  deadlock guard, with no new park reason. Declared in the prelude
+  package like the other handle classes — no import. Manual page
+  (zh+en) covers the choice guide, composition and recursion shapes.
+
+## [0.10.20] - 2026-10-27
+
+### Fixed
+
+- **Unobserved spawned-task failures are no longer swallowed silently** —
+  a spawned task whose uncaught exception no `join`/`Future.get` ever
+  observed used to disappear without a trace: the run ended green with
+  the error gone. At run end the VM now prints one stderr line per such
+  task — `NLang VM: spawned task <id> failed with uncaught <Type>:
+  <message> (never joined)` — the Python "Task exception was never
+  retrieved" analogue. Failures a joiner observed (the eager rethrow of
+  a join on an already-failed target included) stay silent; exit codes
+  and program output are unchanged. Pinned by three e2e tests (unjoined
+  warns; eager and late joins stay quiet).
+
+## [0.10.19] - 2026-10-27
+
+### Added
+
+- **Prelude package `builtins`: built-in classes declared as ordinary
+  source** — every build automatically imports a prelude package
+  (`stdlib/builtins.n`, shipped with the toolchain; an explicit
+  `import builtins;` is legal and deduplicates) that declares the
+  compiler's non-generic built-in classes as ordinary source: the handle
+  classes `Mutex`, `Semaphore`, `Thread`, the exception family
+  (`Exception` and its seven built-in subclasses), and the hierarchy
+  root `Object`. Constructor arities and method surfaces are exactly
+  what the file declares, and the language service treats them like any
+  other declaration. The generic containers `List<T>`/`Dict<K,V>`/
+  `Channel<T>`/`Future<T>` and the streams `ByteStream`/`FileStream`
+  stay compiler built-ins for now (a follow-up stage migrates them).
+- **Empty class bodies** — `class Thread { }` (the marker-class shape)
+  is legal grammar, mirroring interfaces.
+
+### Changed
+
+- **Same-name priority unified** — a root-level user class shadowing a
+  prelude-declared name now wins at every position: type reference,
+  bare construction (`Semaphore s = Semaphore();` resolves to the user
+  class; previously the construction site still bound the synthesized
+  built-in), and member lookup. Variable naming refuses any name that
+  resolves to a visible type (unchanged behavior, now consults the real
+  visibility chain), and type aliases may no longer hijack
+  prelude-declared names (`using Semaphore = int;` previously compiled).
+- Exception constructor arity is matched against the declared
+  overloads, and the catch clause binds its class index from the
+  resolved catch type directly — diagnostics at these sites reflect the
+  declared signatures. `Thread t = Thread();` (bare allocation) stays
+  legal; `Thread t = Thread(1);` is still rejected.
+
+### Fixed
+
+- **Catch variables scoped to their catch clause** — the catch variable
+  is visible only inside its clause; declaring the same name in the
+  enclosing scope afterwards is a proper local declaration instead of a
+  silent collision.
+- **User-thrown exceptions expose a usable backtrace** — `e.backtrace`
+  on an exception built by user code is an empty list (previously a
+  runtime error on first read).
+
+### Notes
+
+- Measurement (prelude probe — concurrency, exception and container
+  mix; 7 runs): compile wall time min 11.8 ms → 13.2 ms, module size
+  8102 → 9840 bytes; program output byte-identical.
+
 ## [0.11.6]
 
 ### Added
@@ -4143,6 +4330,24 @@ prelude) and user-defined generics.
   the tools and native modules, so parallel builds no longer report
   transient docs failures on half-rebuilt trees.
 
+## [0.10.18] - 2026-10-26
+
+### Fixed
+
+- **Mutex/Semaphore stale-wake corruption under high carrier counts** —
+  the unlock/release stamp arm (a permit or ownership handed to a waiter
+  that had registered but not yet parked) also fired a wake. The wake is
+  redundant there — the registering acquirer's recheck consumes the
+  stamp synchronously — and, because the scheduler lock is unfair, a
+  delayed one could land after that acquirer had moved on and parked on
+  another primitive, flipping the unrelated park to Runnable and
+  resuming it without its grant. Observed from three carriers up as
+  section over-admission (`Semaphore(2)` admitting three), spurious
+  `Mutex.unlock without holding the lock` errors, and lost-permit
+  deadlocks. Stamp delivery now relies solely on the recheck; only the
+  committed-park handoff wakes (the discipline the Channel family
+  already followed). Pinned by a 4-worker gate-hammer end-to-end test.
+
 ## [0.11.3] - 2026-10-25
 
 ### Fixed
@@ -4213,6 +4418,71 @@ prelude) and user-defined generics.
   record's own rank cell at a single point shared by every consumer
   (host bridge, formatting, shape mint, GC, native views), and a
   corrupt record throws there instead of mis-reading neighbours.
+
+## [0.10.17] - 2026-10-25
+
+### Added
+
+- **Native Semaphore handle class** — `Semaphore` becomes a built-in
+  handle class (no import), the condition-wait counterpart to `Mutex`:
+  `acquire()` at zero permits parks through a real two-phase handshake
+  and wakes in first-in-first-out order; `release()` hands the permit
+  directly to the front waiter (no ownership requirement — the count
+  may exceed the initial value, as in Java and Python); `tryAcquire()`
+  is a non-suspending probe, safe inside re-entrant evaluation. A new
+  manual page (zh+en) covers admission limiting, signal switches, and
+  the polling pattern.
+
+### Changed
+
+- The `concurrent` package drops its spin-yield `Semaphore` (the
+  builtin replaces it; `WaitGroup` is unaffected). The known-limitations
+  entry "Semaphore waits by yielding" is resolved; the concurrency
+  pages now list `acquire` among the blocking calls that hand off
+  automatically and among the suspensions rejected inside re-entrant
+  evaluation.
+
+## [0.10.16] - 2026-10-25
+
+### Changed
+
+- **Store locking split by domain** — the single store lock is replaced
+  by five domain locks: containers (List/Dict), synchronization
+  primitives (the mutex/channel side tables), streams, string
+  maintenance (concatenation flattening, constant-cache fills), and
+  allocator growth each hold their own lock, so same-domain operations
+  serialize while different domains overlap. Heap and string
+  allocation draws from per-carrier free lists without a lock, and
+  object field reads and writes take none. In the contention probe,
+  channel ping-pong gains 22–79% over the previous release and
+  allocation-heavy garbage-collection pressure no longer grows
+  per-carrier time with the carrier count.
+- **Concurrent shared-object semantics are defined** — once an object
+  is shared across carriers (through `spawn` arguments or a channel),
+  concurrent reads and writes of its fields are a data race: a
+  transitional value may be read, but memory is never corrupted;
+  coordinate shared mutable state with a `Mutex`. Containers, strings,
+  and streams stay VM-serialized.
+- **The collector runs lock-free at the rendezvous** — the
+  stop-the-world rendezvous pins the fact that every member is parked,
+  so mark and sweep touch the stores without taking any domain lock,
+  and the sweep repartitions heap shards back to the per-carrier free
+  lists.
+- **Native calls follow the ABI lock protocol** — declared-blocking
+  natives park the calling context and release its locks for the wait;
+  non-blocking natives run without locks (under ABI version 5 they must
+  not wait); host-registered callbacks always take the blocking
+  protocol; output-redirection callbacks serialize on a console mutex
+  instead of a global lock.
+
+### Fixed
+
+- **Parked channel receives stay rooted across collections** — a
+  context parked on a channel receive or join whose result cell lives
+  in registry memory could have its accumulator reclaimed in a narrow
+  window; live contexts' result cells are now conservatively rooted at
+  the scan, and frame parking completes inside the scheduler's
+  critical section.
 
 ## [0.11.1] - 2026-10-24
 
@@ -4299,233 +4569,6 @@ prelude) and user-defined generics.
   converts" error even when another overload matched; the diagnostic now
   comes from the final verdict's per-argument notes, which name both the
   actual and the expected type.
-
-## [0.11.0] - 2026-10-28
-
-### Added
-
-- **`Promise<T>` — a manual completion source for `Future`** — when the
-  value does not come from a spawned function (bridging an external
-  event, converging several producers), `Promise()` mints a
-  completion-source handle and `future()` hands out its `Future<T>`
-  view, usable everywhere a spawned `Future` is. `complete(value)`
-  finishes it atomically under the scheduler lock — the first caller
-  wins, racing losers return `false`; `completeExceptionally(e)` fails
-  it with the caller's exception object; both may be called from any
-  context. The backing context is born parked (never scheduled), so
-  `get()`/`isDone()` on the result behave exactly like on a spawned
-  task's `Future`, and an unobserved exceptional completion reaches the
-  run-end report. `Promise<T>` is declared as ordinary generic source in
-  the prelude (`stdlib/builtins.n`) — the first built-in class shipped
-  as a declared generic (user-defined generic classes remain
-  unsupported).
-- **`Future.selectAny(futures)` — multi-way waiting** — the first
-  static face on a built-in generic type name. `Future.selectAny` takes
-  an array of `Future` values, parks the caller until any member
-  decides, and delivers the winning index (the smallest one when
-  several are already decided). A failed member counts as decided —
-  observation of its value domain belongs to `get()`, and unobserved
-  failures still reach the run-end report. Duplicated members are
-  legal; losers keep running; the natural pre-selectAny workaround (one
-  spawned waiter per source converging through a channel) remains
-  available and behaves the same. Checked at runtime: empty array,
-  `null` member, uninitialized handle, a `Future` awaited by its own
-  context (uncatchable fatal, the `get` self-await shape), and a
-  ceiling on the wait-set size.
-
-### Fixed
-
-- **A second in-process build no longer corrupts the first** — the
-  generic-instance registry was process-global state keyed by raw
-  pointers and per-build unit indices, so an embedder or test host
-  building a second module in one process silently poisoned the first
-  build's instances. The registry now lives in the per-build
-  `ModuleRegistry` and owns every minted instance node.
-
-## [0.10.22] - 2026-10-27
-
-### Added
-
-- **`AtomicInt` — the declared atomic-integer class** — lock-free
-  single-value primitives for cross-carrier shared state: `load`,
-  `store`, `getAndSet` (returns the previous value), `compareExchange`
-  (CAS: equals-expect sets and returns true), and the add family with
-  the Java `getAndX`/`xAndGet` naming convention (old/new), plus both
-  increment faces. Counters, flags and sequence numbers no longer need
-  a coarse mutex; a four-task four-carrier increment test lands exactly
-  (10000/10000), and the CAS-as-flag race crowns exactly one winner.
-  No method parks — all stay legal inside a re-entrant evaluation.
-  Declared in the prelude package like the other handle classes — no
-  import. Manual page (zh+en) covers the choice guide against Mutex,
-  the counter and flag shapes, and the Java naming note.
-
-## [0.10.21] - 2026-10-27
-
-### Added
-
-- **`ReentrantMutex` — the declared reentrant companion to `Mutex`** —
-  the owning context's `lock()`/`tryLock()` increment a per-owner hold
-  count and never park; `unlock()` decrements and releases only at
-  zero, handing the FIFO-front waiter a fresh count of 1. This removes
-  the easiest `Mutex` trap: composed methods (a public method locking
-  the same lock a callee also locks) and recursive locking bodies
-  self-deadlock a plain `Mutex` but complete cleanly here — the
-  Python `threading.RLock` / Java `ReentrantLock` model. The plain
-  `Mutex` keeps its non-reentrant rules (its self-relock deadlock
-  report stays a useful design-bug signal); contended parking reuses
-  the same Sync-domain handshake, stamped-waiter discipline and
-  deadlock guard, with no new park reason. Declared in the prelude
-  package like the other handle classes — no import. Manual page
-  (zh+en) covers the choice guide, composition and recursion shapes.
-
-## [0.10.20] - 2026-10-27
-
-### Fixed
-
-- **Unobserved spawned-task failures are no longer swallowed silently** —
-  a spawned task whose uncaught exception no `join`/`Future.get` ever
-  observed used to disappear without a trace: the run ended green with
-  the error gone. At run end the VM now prints one stderr line per such
-  task — `NLang VM: spawned task <id> failed with uncaught <Type>:
-  <message> (never joined)` — the Python "Task exception was never
-  retrieved" analogue. Failures a joiner observed (the eager rethrow of
-  a join on an already-failed target included) stay silent; exit codes
-  and program output are unchanged. Pinned by three e2e tests (unjoined
-  warns; eager and late joins stay quiet).
-
-## [0.10.19] - 2026-10-27
-
-### Added
-
-- **Prelude package `builtins`: built-in classes declared as ordinary
-  source** — every build automatically imports a prelude package
-  (`stdlib/builtins.n`, shipped with the toolchain; an explicit
-  `import builtins;` is legal and deduplicates) that declares the
-  compiler's non-generic built-in classes as ordinary source: the handle
-  classes `Mutex`, `Semaphore`, `Thread`, the exception family
-  (`Exception` and its seven built-in subclasses), and the hierarchy
-  root `Object`. Constructor arities and method surfaces are exactly
-  what the file declares, and the language service treats them like any
-  other declaration. The generic containers `List<T>`/`Dict<K,V>`/
-  `Channel<T>`/`Future<T>` and the streams `ByteStream`/`FileStream`
-  stay compiler built-ins for now (a follow-up stage migrates them).
-- **Empty class bodies** — `class Thread { }` (the marker-class shape)
-  is legal grammar, mirroring interfaces.
-
-### Changed
-
-- **Same-name priority unified** — a root-level user class shadowing a
-  prelude-declared name now wins at every position: type reference,
-  bare construction (`Semaphore s = Semaphore();` resolves to the user
-  class; previously the construction site still bound the synthesized
-  built-in), and member lookup. Variable naming refuses any name that
-  resolves to a visible type (unchanged behavior, now consults the real
-  visibility chain), and type aliases may no longer hijack
-  prelude-declared names (`using Semaphore = int;` previously compiled).
-- Exception constructor arity is matched against the declared
-  overloads, and the catch clause binds its class index from the
-  resolved catch type directly — diagnostics at these sites reflect the
-  declared signatures. `Thread t = Thread();` (bare allocation) stays
-  legal; `Thread t = Thread(1);` is still rejected.
-
-### Fixed
-
-- **Catch variables scoped to their catch clause** — the catch variable
-  is visible only inside its clause; declaring the same name in the
-  enclosing scope afterwards is a proper local declaration instead of a
-  silent collision.
-- **User-thrown exceptions expose a usable backtrace** — `e.backtrace`
-  on an exception built by user code is an empty list (previously a
-  runtime error on first read).
-
-### Notes
-
-- Measurement (prelude probe — concurrency, exception and container
-  mix; 7 runs): compile wall time min 11.8 ms → 13.2 ms, module size
-  8102 → 9840 bytes; program output byte-identical.
-
-## [0.10.18] - 2026-10-26
-
-### Fixed
-
-- **Mutex/Semaphore stale-wake corruption under high carrier counts** —
-  the unlock/release stamp arm (a permit or ownership handed to a waiter
-  that had registered but not yet parked) also fired a wake. The wake is
-  redundant there — the registering acquirer's recheck consumes the
-  stamp synchronously — and, because the scheduler lock is unfair, a
-  delayed one could land after that acquirer had moved on and parked on
-  another primitive, flipping the unrelated park to Runnable and
-  resuming it without its grant. Observed from three carriers up as
-  section over-admission (`Semaphore(2)` admitting three), spurious
-  `Mutex.unlock without holding the lock` errors, and lost-permit
-  deadlocks. Stamp delivery now relies solely on the recheck; only the
-  committed-park handoff wakes (the discipline the Channel family
-  already followed). Pinned by a 4-worker gate-hammer end-to-end test.
-
-## [0.10.17] - 2026-10-25
-
-### Added
-
-- **Native Semaphore handle class** — `Semaphore` becomes a built-in
-  handle class (no import), the condition-wait counterpart to `Mutex`:
-  `acquire()` at zero permits parks through a real two-phase handshake
-  and wakes in first-in-first-out order; `release()` hands the permit
-  directly to the front waiter (no ownership requirement — the count
-  may exceed the initial value, as in Java and Python); `tryAcquire()`
-  is a non-suspending probe, safe inside re-entrant evaluation. A new
-  manual page (zh+en) covers admission limiting, signal switches, and
-  the polling pattern.
-
-### Changed
-
-- The `concurrent` package drops its spin-yield `Semaphore` (the
-  builtin replaces it; `WaitGroup` is unaffected). The known-limitations
-  entry "Semaphore waits by yielding" is resolved; the concurrency
-  pages now list `acquire` among the blocking calls that hand off
-  automatically and among the suspensions rejected inside re-entrant
-  evaluation.
-
-## [0.10.16] - 2026-10-25
-
-### Changed
-
-- **Store locking split by domain** — the single store lock is replaced
-  by five domain locks: containers (List/Dict), synchronization
-  primitives (the mutex/channel side tables), streams, string
-  maintenance (concatenation flattening, constant-cache fills), and
-  allocator growth each hold their own lock, so same-domain operations
-  serialize while different domains overlap. Heap and string
-  allocation draws from per-carrier free lists without a lock, and
-  object field reads and writes take none. In the contention probe,
-  channel ping-pong gains 22–79% over the previous release and
-  allocation-heavy garbage-collection pressure no longer grows
-  per-carrier time with the carrier count.
-- **Concurrent shared-object semantics are defined** — once an object
-  is shared across carriers (through `spawn` arguments or a channel),
-  concurrent reads and writes of its fields are a data race: a
-  transitional value may be read, but memory is never corrupted;
-  coordinate shared mutable state with a `Mutex`. Containers, strings,
-  and streams stay VM-serialized.
-- **The collector runs lock-free at the rendezvous** — the
-  stop-the-world rendezvous pins the fact that every member is parked,
-  so mark and sweep touch the stores without taking any domain lock,
-  and the sweep repartitions heap shards back to the per-carrier free
-  lists.
-- **Native calls follow the ABI lock protocol** — declared-blocking
-  natives park the calling context and release its locks for the wait;
-  non-blocking natives run without locks (under ABI version 5 they must
-  not wait); host-registered callbacks always take the blocking
-  protocol; output-redirection callbacks serialize on a console mutex
-  instead of a global lock.
-
-### Fixed
-
-- **Parked channel receives stay rooted across collections** — a
-  context parked on a channel receive or join whose result cell lives
-  in registry memory could have its accumulator reclaimed in a narrow
-  window; live contexts' result cells are now conservatively rooted at
-  the scan, and frame parking completes inside the scheduler's
-  critical section.
 
 ## [0.10.15] - 2026-10-24
 
@@ -4626,6 +4669,42 @@ prelude) and user-defined generics.
   per-context frame numbers), replacing the outdated single-focus
   description.
 
+## [0.10.10] - 2026-10-23
+
+### Added
+
+- **Expression dictionary keys** — every entry of a `Dict<K,V>`
+  initializer carries a key expression, checked against the declared
+  key type K by the same conversion rule as values: variables
+  (`{k: 7}`), calls (`{makeKey(1) + makeKey(2): 5}`), member accesses
+  (`{c.name: 8}`), compound expressions (`{a + "y": 3}`), and
+  non-string key types (`Dict<int, string> d = {1: "one", n: "ten"};`).
+  Keys evaluate before their values and entries left-to-right; a
+  duplicate key overwrites the earlier entry, the same `set()`
+  semantics as at runtime. The previous "string literal keys only"
+  restriction is removed.
+
+### Fixed
+
+- **Bracket-form keyed entries report named diagnostics** —
+  `int[] arr = [1: 2];` and `List<int> l = [1: 2];` now report a
+  positional-entries diagnostic naming the target kind instead of a
+  bare syntax error.
+
+## [0.10.9] - 2026-10-23
+
+### Fixed
+
+- **Entry key form must match the initializer target** — entry forms
+  that were silently accepted are now compile errors: a keyed entry in
+  a `List<T>` initializer (`List<int> l = {x: 1};` stored `1` and
+  dropped the key), a keyless entry in a `Dict<K,V>` initializer
+  (`Dict<string, int> d = {1, 2};` silently stored nothing), a
+  string-literal key in a struct initializer (`S s = {"a": 1};` filled
+  fields positionally), and an identifier key in a `Dict` initializer
+  (`{a: 1}` was silently taken as the string `"a"` — dict keys must be
+  string literals).
+
 ## [0.10.12] - 2026-10-22
 
 ### Changed
@@ -4670,42 +4749,6 @@ prelude) and user-defined generics.
   task-to-tool chooser table.
 - **`nvm --carriers` documented** — the nvm page covers the flag's
   range, its default, and the deterministic single-carrier tier.
-
-## [0.10.10] - 2026-10-23
-
-### Added
-
-- **Expression dictionary keys** — every entry of a `Dict<K,V>`
-  initializer carries a key expression, checked against the declared
-  key type K by the same conversion rule as values: variables
-  (`{k: 7}`), calls (`{makeKey(1) + makeKey(2): 5}`), member accesses
-  (`{c.name: 8}`), compound expressions (`{a + "y": 3}`), and
-  non-string key types (`Dict<int, string> d = {1: "one", n: "ten"};`).
-  Keys evaluate before their values and entries left-to-right; a
-  duplicate key overwrites the earlier entry, the same `set()`
-  semantics as at runtime. The previous "string literal keys only"
-  restriction is removed.
-
-### Fixed
-
-- **Bracket-form keyed entries report named diagnostics** —
-  `int[] arr = [1: 2];` and `List<int> l = [1: 2];` now report a
-  positional-entries diagnostic naming the target kind instead of a
-  bare syntax error.
-
-## [0.10.9] - 2026-10-23
-
-### Fixed
-
-- **Entry key form must match the initializer target** — entry forms
-  that were silently accepted are now compile errors: a keyed entry in
-  a `List<T>` initializer (`List<int> l = {x: 1};` stored `1` and
-  dropped the key), a keyless entry in a `Dict<K,V>` initializer
-  (`Dict<string, int> d = {1, 2};` silently stored nothing), a
-  string-literal key in a struct initializer (`S s = {"a": 1};` filled
-  fields positionally), and an identifier key in a `Dict` initializer
-  (`{a: 1}` was silently taken as the string `"a"` — dict keys must be
-  string literals).
 
 ## [0.10.8] - 2026-10-22
 
@@ -4815,6 +4858,26 @@ prelude) and user-defined generics.
   instrumented; counters reset per run. Groundwork for the upcoming
   GIL-removal batches.
 
+## [0.9.15] - 2026-10-22
+
+### Added
+
+- **Top-level zero-argument construction** — `Foo f();` now runs the
+  zero-argument constructor at top level, the same reading the form has
+  always had inside a function body; `Foo f() { ... }` stays a
+  zero-parameter definition, and the bodyless declaration keeps its
+  `func Foo f();` spelling.
+
+## [0.9.14] - 2026-10-22
+
+### Added
+
+- **Static method function references** — a static method now binds as
+  a function value through the type name: `func<int, int> h =
+  Util.twice; h(21);`. Inherited statics, interface statics, native
+  statics, and the bare form inside the owning class all work;
+  references through an object receiver stay rejected.
+
 ## [0.10.4] - 2026-10-21
 
 ### Added
@@ -4901,6 +4964,72 @@ prelude) and user-defined generics.
   a user package named `thread` collides with the standard library
   under the ordinary duplicate-package rule (the diagnostic names both
   sources), the same shape as a user `io.n`.
+
+## [0.9.13] - 2026-10-21
+
+### Added
+
+- **Inferred array literals** — `foreach (int x in [1, 2, 3])` and
+  `return [1, 2, 3];` from an `int[]` function now infer their element
+  type from the loop variable and the function's return type.
+- **Empty array literal** — `int[] a = [];` parses as a zero-length
+  array and works in `foreach` sources and function arguments.
+- **Named-argument initializers** — `count(items = {1, 2, 3})` infers
+  the initializer's target from the named parameter's type.
+- **Nested brace entries** — `List<List<int>> m = {{1, 2}, {3}};`:
+  bare braces nest in value position inside a brace literal.
+- **Clearer foreach brace-source diagnostic** — `foreach (int x in
+  {1, 2})` reports the array-initializer form diagnostic instead of a
+  syntax error.
+
+## [0.9.12] - 2026-10-21
+
+### Added
+
+- **Cross-module instance members** — an imported `.ncu` class is a
+  full citizen: its public instance fields are readable and writable,
+  its public instance methods callable (inherited members, default
+  parameters, overloads, and virtual dispatch included), consumers may
+  extend it with `class D : lib.B`, override its virtual methods, and
+  `implements` imported interfaces. The override and `implements`
+  contracts are enforced across the module boundary exactly as within
+  a unit: a signature mismatch, a missing interface member, or a
+  static colliding with an inherited virtual method is a compile error.
+- **Member access defaults and visibility modernized** — `struct`
+  members and enum methods are `public` by default; a `struct` member
+  may only carry the `public` modifier (anything else reports
+  `The struct member "%s" must be public.`). The `protected` subclass
+  rule now works: a subclass body reaches its base class's protected
+  members, by bare name or through the base type name. Constructors
+  gained an access gate — a non-public constructor cannot be called
+  from outside its class, in-unit or across modules.
+- **Interface instance signatures cross module boundaries** — an
+  imported interface's instance method signatures (parameter types,
+  `out` flags, return types, default values) ride the module record,
+  so calls through an imported interface-typed variable work,
+  including omitted default arguments.
+
+### Changed
+
+- **NCU format v2.7** — a class record now serializes only its own
+  declared fields (the full instance layout is derived along the
+  superclass chain at load time, as JVM class files and .NET metadata
+  do it) and carries per-method access and virtual flags plus
+  per-constructor access; `publicStaticMethodIndices` is dropped. A
+  struct record carries constructor access. Existing `.ncu` images
+  must be recompiled.
+
+### Fixed
+
+- **Qualified static calls on imported types** — `lib.Type.f()` always
+  worked; the limitation note claiming otherwise was wrong, and the
+  misleading "a module path exists" hint (which fired on prefixes) now
+  matches the full dotted name exactly.
+- **Field access checks no longer leak** — a private or protected
+  field rejected by the access check used to slip through on the
+  member-access path; reading `c.secret` from outside the class now
+  reports `Cannot resolve the field: secret.` like any other
+  inaccessible name.
 
 ## [0.10.1] - 2026-10-20
 
@@ -4994,92 +5123,6 @@ prelude) and user-defined generics.
   parked contexts' frozen frames.
 - **nvm and ndb no longer drop trailing output** — stdout is flushed
   before process exit.
-
-## [0.9.15] - 2026-10-22
-
-### Added
-
-- **Top-level zero-argument construction** — `Foo f();` now runs the
-  zero-argument constructor at top level, the same reading the form has
-  always had inside a function body; `Foo f() { ... }` stays a
-  zero-parameter definition, and the bodyless declaration keeps its
-  `func Foo f();` spelling.
-
-## [0.9.14] - 2026-10-22
-
-### Added
-
-- **Static method function references** — a static method now binds as
-  a function value through the type name: `func<int, int> h =
-  Util.twice; h(21);`. Inherited statics, interface statics, native
-  statics, and the bare form inside the owning class all work;
-  references through an object receiver stay rejected.
-
-## [0.9.13] - 2026-10-21
-
-### Added
-
-- **Inferred array literals** — `foreach (int x in [1, 2, 3])` and
-  `return [1, 2, 3];` from an `int[]` function now infer their element
-  type from the loop variable and the function's return type.
-- **Empty array literal** — `int[] a = [];` parses as a zero-length
-  array and works in `foreach` sources and function arguments.
-- **Named-argument initializers** — `count(items = {1, 2, 3})` infers
-  the initializer's target from the named parameter's type.
-- **Nested brace entries** — `List<List<int>> m = {{1, 2}, {3}};`:
-  bare braces nest in value position inside a brace literal.
-- **Clearer foreach brace-source diagnostic** — `foreach (int x in
-  {1, 2})` reports the array-initializer form diagnostic instead of a
-  syntax error.
-
-## [0.9.12] - 2026-10-21
-
-### Added
-
-- **Cross-module instance members** — an imported `.ncu` class is a
-  full citizen: its public instance fields are readable and writable,
-  its public instance methods callable (inherited members, default
-  parameters, overloads, and virtual dispatch included), consumers may
-  extend it with `class D : lib.B`, override its virtual methods, and
-  `implements` imported interfaces. The override and `implements`
-  contracts are enforced across the module boundary exactly as within
-  a unit: a signature mismatch, a missing interface member, or a
-  static colliding with an inherited virtual method is a compile error.
-- **Member access defaults and visibility modernized** — `struct`
-  members and enum methods are `public` by default; a `struct` member
-  may only carry the `public` modifier (anything else reports
-  `The struct member "%s" must be public.`). The `protected` subclass
-  rule now works: a subclass body reaches its base class's protected
-  members, by bare name or through the base type name. Constructors
-  gained an access gate — a non-public constructor cannot be called
-  from outside its class, in-unit or across modules.
-- **Interface instance signatures cross module boundaries** — an
-  imported interface's instance method signatures (parameter types,
-  `out` flags, return types, default values) ride the module record,
-  so calls through an imported interface-typed variable work,
-  including omitted default arguments.
-
-### Changed
-
-- **NCU format v2.7** — a class record now serializes only its own
-  declared fields (the full instance layout is derived along the
-  superclass chain at load time, as JVM class files and .NET metadata
-  do it) and carries per-method access and virtual flags plus
-  per-constructor access; `publicStaticMethodIndices` is dropped. A
-  struct record carries constructor access. Existing `.ncu` images
-  must be recompiled.
-
-### Fixed
-
-- **Qualified static calls on imported types** — `lib.Type.f()` always
-  worked; the limitation note claiming otherwise was wrong, and the
-  misleading "a module path exists" hint (which fired on prefixes) now
-  matches the full dotted name exactly.
-- **Field access checks no longer leak** — a private or protected
-  field rejected by the access check used to slip through on the
-  member-access path; reading `c.secret` from outside the class now
-  reports `Cannot resolve the field: secret.` like any other
-  inaccessible name.
 
 ## [0.9.11] - 2026-10-20
 
@@ -5368,57 +5411,6 @@ prelude) and user-defined generics.
   implementations); the bare form is rejected. No existing corpus needs
   migration.
 
-## [0.9.0]
-
-### Added
-
-- **Constructor calls without `new`**: `Point(2, 3)` constructs in any
-  expression position; the module-qualified `shapes.Point(2, 3)`
-  constructs imported classes.
-- **Anchored brace initializer**: `Point{x: 2, y: 3}` initializes a
-  named class or struct right at the spelling site.
-- **Sized array creation expressions**: `int[3]` / `Foo[n]` create
-  arrays in expression position.
-- **Direct-initialization declarations**: `Point p(2, 3);`.
-- **Fixed-length array declarations**: `int a[3];` (zero-filled),
-  `string s[n];` (runtime size), and partial initialization
-  `int b[100] = [7, 8];` (the remainder stays zero-filled).
-- **Bare collection literals with target-type inference**:
-  `int[] a = {1, 2};`, `l = [1, 2];`, `Dict<string, int> d = {"a": 1};`
-  — the element shape (`[...]` vs `{...}`) together with the typed
-  target picks the container; the empty container spells `{}`.
-
-### Removed (Breaking)
-
-- **The `new` keyword**: `new` is now an ordinary identifier. Every
-  creation form above replaces it; the old spellings are plain syntax
-  errors.
-- **Variables may no longer reuse visible type names**: a local,
-  parameter, catch parameter, loop variable, or class/struct field
-  named like a visible type (`Vec Vec = ...;`) is now a compile error
-  (`"Vec" names a type; it cannot be used as a variable name.`).
-  Such declarations previously misresolved — misleading field errors
-  or a VM crash on shadowed member access — so they are rejected at
-  the declaration site instead. Built-in class names (`Object`,
-  `Exception`, ...) and the generic names `List`/`Dict` are covered;
-  namespaces stay exempt (`io`, `math`, `fs` remain ordinary variable
-  names).
-
-### Fixed
-
-- **Chaining a member off a failed module-qualified call no longer
-  crashes the compiler**: `shapes.Nope().tag` crashed `ncc` (access
-  violation) instead of reporting the unresolved member.
-- **Accessing a member of a void function's result no longer crashes
-  the compiler**: `GetV().tag` crashed `ncc`; it now reports that the
-  function returns void.
-- **Scalar targets reject collection initializers**: `int x = [1];`
-  (and the brace form) previously compiled silently and left the slot
-  unwritten; both now report a clean type error.
-- **Init-list diagnostics use matched brackets**: the array-form value
-  in a type-mismatch diagnostic prints as `init_list[2 entries]` (the
-  closing bracket was previously misprinted as `}`).
-
 ## [0.8.5] - 2026-10-11
 
 ### Added
@@ -5486,6 +5478,57 @@ prelude) and user-defined generics.
   garbage-collector root guarantees, catch script exceptions as C++
   exceptions, and redirect script output. New manual chapter "Embedding
   NLang"; see `examples/embed_host` for a minimal host.
+
+## [0.9.0]
+
+### Added
+
+- **Constructor calls without `new`**: `Point(2, 3)` constructs in any
+  expression position; the module-qualified `shapes.Point(2, 3)`
+  constructs imported classes.
+- **Anchored brace initializer**: `Point{x: 2, y: 3}` initializes a
+  named class or struct right at the spelling site.
+- **Sized array creation expressions**: `int[3]` / `Foo[n]` create
+  arrays in expression position.
+- **Direct-initialization declarations**: `Point p(2, 3);`.
+- **Fixed-length array declarations**: `int a[3];` (zero-filled),
+  `string s[n];` (runtime size), and partial initialization
+  `int b[100] = [7, 8];` (the remainder stays zero-filled).
+- **Bare collection literals with target-type inference**:
+  `int[] a = {1, 2};`, `l = [1, 2];`, `Dict<string, int> d = {"a": 1};`
+  — the element shape (`[...]` vs `{...}`) together with the typed
+  target picks the container; the empty container spells `{}`.
+
+### Removed (Breaking)
+
+- **The `new` keyword**: `new` is now an ordinary identifier. Every
+  creation form above replaces it; the old spellings are plain syntax
+  errors.
+- **Variables may no longer reuse visible type names**: a local,
+  parameter, catch parameter, loop variable, or class/struct field
+  named like a visible type (`Vec Vec = ...;`) is now a compile error
+  (`"Vec" names a type; it cannot be used as a variable name.`).
+  Such declarations previously misresolved — misleading field errors
+  or a VM crash on shadowed member access — so they are rejected at
+  the declaration site instead. Built-in class names (`Object`,
+  `Exception`, ...) and the generic names `List`/`Dict` are covered;
+  namespaces stay exempt (`io`, `math`, `fs` remain ordinary variable
+  names).
+
+### Fixed
+
+- **Chaining a member off a failed module-qualified call no longer
+  crashes the compiler**: `shapes.Nope().tag` crashed `ncc` (access
+  violation) instead of reporting the unresolved member.
+- **Accessing a member of a void function's result no longer crashes
+  the compiler**: `GetV().tag` crashed `ncc`; it now reports that the
+  function returns void.
+- **Scalar targets reject collection initializers**: `int x = [1];`
+  (and the brace form) previously compiled silently and left the slot
+  unwritten; both now report a clean type error.
+- **Init-list diagnostics use matched brackets**: the array-form value
+  in a type-mismatch diagnostic prints as `init_list[2 entries]` (the
+  closing bracket was previously misprinted as `}`).
 
 ## [0.8.1] - 2026-10-08
 

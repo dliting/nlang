@@ -223,6 +223,11 @@ void ExprResolveAccessor::Access(SnAsExpr &sn)
 	if (!pTgtType)
 		return;
 
+	//v0.14.31: `expr is Type` yields bool — the test's own gate (see
+	//ExprResolverIsTest.cpp).
+	if (sn.IsTypeTest())
+	{ ResolveIsTypeTest(sn, pSrcType, pTgtType); return; }
+
 	if (RejectAsArrayOperand(sn))
 		return;
 

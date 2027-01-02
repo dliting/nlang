@@ -14,23 +14,35 @@
 namespace nlang
 {
 
-SyntaxTree SyntaxTree::s_Instance;
+SyntaxTree *SyntaxTree::s_pCurrent = nullptr;
+
+SyntaxTree &SyntaxTree::Current()
+{
+	NLANG_ASSERT(s_pCurrent && "no current syntax tree: a mirror "
+		"reverse lookup needs a live builder or a primed guard scope "
+		"(design §1.3)");
+	//Release fallback: one process-level read-only empty tree. It is
+	//never cleared and never primed; FindNode misses return null and
+	//Root() is null — an empty-slot call site gets the same answers
+	//the pre-v0.16.29 cleared singleton gave.
+	static SyntaxTree s_Empty;
+	return s_pCurrent ? *s_pCurrent : s_Empty;
+}
 
 SyntaxTree::SyntaxTree() :
-	m_pRoot(nullptr), m_upNodeMap(new NodeRegistry())
+	m_upNodeMap(new NodeRegistry())
 {
 }
 
 SyntaxTree::~SyntaxTree()
 {
-	// m_pRoot may already have been cleared by ModuleBuilder destructor.
-	// If not, delete it here.
+	// v0.16.29: trees are owned (the builder's unique_ptr; a test's
+	// local or member tree) and die by RAII; Clear() remains the
+	// between-builds reset a reused builder runs. The map goes first
+	// while the root still lives, mirroring Clear()'s teardown order.
 	if (m_pRoot)
-	{
 		m_upNodeMap->clear();
-		delete m_pRoot;
-		m_pRoot = nullptr;
-	}
+	m_pRoot.reset();
 }
 
 void SyntaxTree::Print(std::ostream &os)
@@ -48,8 +60,7 @@ void SyntaxTree::BuildFromRuntime(BuildEnvironment &env)
 
 void SyntaxTree::Clear()
 {
-	delete m_pRoot;
-	m_pRoot = nullptr;
+	m_pRoot.reset();
 	m_upNodeMap->clear();
 }
 

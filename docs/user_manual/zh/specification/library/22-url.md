@@ -12,8 +12,8 @@ import url;
 
 int main() {
     Url u = Url.parse("https://example.com:8443/search?q=nlang#top");
-    io.print(u.host + ":" + u.port.toString() + "\n");
-    io.print(u.query + "\n");
+    io.printLine(u.host + ":" + u.port.toString() + "\n");
+    io.printLine(u.query + "\n");
     return 0;
 }
 ```

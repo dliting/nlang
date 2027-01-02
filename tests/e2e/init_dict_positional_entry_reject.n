@@ -2,5 +2,5 @@
 // the entry was silently dropped at codegen (count stayed 0).
 int main() {
     Dict<string, int> d = {1, 2};
-    return d.count();
+    return d.length();
 }

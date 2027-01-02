@@ -39,6 +39,8 @@ inline void SetNonBlocking(SOCKET s) {
 //Numeric address text (brackets stripped) + port → sockaddr pair.
 inline bool MakeAddr(const std::string& addr, int port,
                      sockaddr_storage& ss, int& len) {
+    if (!NetPortValid(port))
+        return false;   //refused, not truncated (net_platform.h, R-6)
     std::string text = addr;
     if (!text.empty() && text.front() == '[' && text.back() == ']')
         text = text.substr(1, text.size() - 2);

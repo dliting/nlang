@@ -64,6 +64,17 @@ bool VmBackend::EmitMemberToStringNonClass(SnMemberExpr& member,
         EmitExpression(*member.Outer(), emitter, resultOffset);
         return true;
     }
+    //Struct receiver: the default field render, same as the implicit
+    //string coercion.
+    if (outerKind == NK_StructDecl) {
+        EmitExpression(*member.Outer(), emitter, resultOffset);
+        EmitPResultRefresh(emitter, resultOffset);
+        emitter.Emit(OpCode::OP_Prim_to_str);
+        emitter.EmitByte(RTK_Struct);
+        emitter.Emit(OpCode::OP_Assign);
+        emitter.EmitUint16(resultOffset);
+        return true;
+    }
     //Enum receiver — need to find the SnEnumDecl for enumDefIdx.
     //Two sub-cases:
     // (a) outerKind == NK_EnumDecl (typed enum variable)

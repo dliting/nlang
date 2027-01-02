@@ -18,7 +18,7 @@ class Wrap<T> : Box<T> {
     }
 }
 void take(Box<int> b) {
-    io.print(b.value);
+    io.printLine(b.value);
 }
 int main() {
     take(Sub());

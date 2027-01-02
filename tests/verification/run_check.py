@@ -7,6 +7,12 @@ import subprocess
 import sys
 
 SKIP = 77
+#Timing benchmarks measure wall clock; a sanitizer tree inflates it by
+#an order of magnitude, so their numbers cannot stand on their own. The
+#build stamps NLANG_ASAN_TREE on such a tree and these entries skip
+#there instead of reporting a meaningless failure (cc
+#verification_acceptance_tests).
+TIMING_SENSITIVE = {"check_acceptance.py"}
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 
@@ -18,21 +24,34 @@ SCRIPTS = {
     "check_cli.py": ["{ncc}", "{z3}"],
     "check_boundaries.py": ["{ncc}", "{z3}", "{nvm}"],
     "check_classes.py": ["{ncc}", "{z3}"],
+    "check_contract_summary.py": ["{ncc}", "{z3}"],
+    "check_stdlib_contracts.py": ["{ncc}", "{z3}"],
     "check_shared_arrays.py": ["{ncc}", "{z3}"],
     "check_audit.py": ["{ncc}", "{nvm}", "{z3}"],
     "check_io_host.py": ["{ncc}", "{z3}", "{nvm}", "{nlang_io}", "{stdlib}"],
     "check_loops.py": ["{ncc}", "{z3}"],
     "check_mutex.py": ["{ncc}", "{z3}"],
+    "check_ai_pilot.py": ["{ncc}", "{z3}"],
     "check_callbacks.py": ["{ncc}", "{z3}"],
     "check_preview.py": ["{ncc}", "{z3}"],
     "check_pilot.py": ["{ncc}", "{nvm}", "{z3}"],
     "check_exits.py": ["{ncc}", "{z3}"],
+    "check_exceptions.py": ["{ncc}", "{z3}"],
+    "check_default_range.py": ["{ncc}", "{z3}"],
     "check_reports.py": ["{ncc}", "{z3}", "{nvm}"],
     "check_runtime.py": ["{ncc}", "{nvm}"],
     "check_impact.py": ["{ncc}", "{z3}"],
     "check_differential.py": ["{ncc}", "{nvm}", "{z3}"],
     "check_interfaces.py": ["{ncc}", "{z3}"],
     "check_project.py": ["{ncc}", "{z3}"],
+    "check_project_files.py": ["{ncc}", "{z3}"],
+    "check_review.py": ["{ncc}", "{z3}"],
+    "check_repair.py": ["{ncc}", "{z3}"],
+    "check_agent_rules.py": ["{ncc}", "{z3}"],
+    "check_refs.py": ["{ncc}", "{z3}"],
+    "check_contract_extras.py": ["{ncc}", "{z3}"],
+    "check_strings_containers.py": ["{ncc}", "{z3}"],
+    "check_stdlib_selfreview.py": ["{ncc}", "{z3}"],
     "check_counterexample.py": ["{ncc}", "{nvm}", "{z3}"],
     "check_effects.py": ["{ncc}", "{z3}"],
     "check_acceptance.py": ["{ncc}", "{nvm}", "{z3}"],
@@ -88,6 +107,10 @@ def main():
     z3 = find_z3() if needs_z3 else None
     if needs_z3 and z3 is None:
         print("SKIP %s: z3 not found (NLANG_Z3, interpreter dir/Scripts/bin, PATH)"
+              % args.script, file=sys.stderr)
+        return SKIP
+    if args.script in TIMING_SENSITIVE and os.environ.get("NLANG_ASAN_TREE"):
+        print("SKIP %s: wall-clock benchmark on an instrumented tree"
               % args.script, file=sys.stderr)
         return SKIP
     tools = {"ncc": args.ncc, "nvm": args.nvm, "z3": z3,

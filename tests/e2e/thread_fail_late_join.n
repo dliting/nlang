@@ -13,7 +13,7 @@ int main() {
     try {
         thread.join(t);
     } catch (Exception e) {
-        io.print("late-caught");
+        io.printLine("late-caught");
     }
     return 0;
 }

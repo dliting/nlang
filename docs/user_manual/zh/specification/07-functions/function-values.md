@@ -56,10 +56,10 @@ class Counter {
     public virtual int tw(int x) { return x * 2; }
 }
 class Big : Counter {
-    public int tw(int x) { return x * 100; }
+    public override int tw(int x) { return x * 100; }
 }
 int bar(int x) { return x + 1; }
-void apply(BinOp f) { io.print(f(10)); }
+void apply(BinOp f) { io.printLine(f(10)); }
 
 int main() {
     Counter c = Counter();
@@ -88,7 +88,7 @@ int main() {
     func<int> seven = () -> 7;
     func<int, int> addOne = (x) -> x + 1;
     func<int, int, int> add = (x, y) -> x + y;
-    func<void> hello = () -> { io.print("hello"); };
+    func<void> hello = () -> { io.printLine("hello"); };
     hello();                     // hello
     return add(20, addOne(1));   // 22
 }
@@ -222,7 +222,7 @@ int main() {
 *资料性：*`f == g` / `f != g`比较**句柄内容**（目标 + 接收者 + 形式 + 实例化描述符）：指向同一函数同一实例化的两个引用相等。`f == null`与`f != null`合法。排序比较（`< <= > >=`）以及与`func`之外操作数的比较是编译错误。
 
 - `f = null`存入空句柄；**调用它在运行期抛出空指针异常**。在**null接收者**上绑定引用（`Counter c = null; register(c.tw);`）在绑定时刻抛错。
-- `f.toString()`、`f as string`、`"" + f`、`io.print(f)`与容器格式化产生的字符串形式为`"func <name>"`（静态句柄——含绑定的非虚方法引用）、`"method <name>"`（虚分派句柄）或`"lambda"`（闭包）。
+- `f.toString()`、`f as string`、`"" + f`、`io.printLine(f)`与容器格式化产生的字符串形式为`"func <name>"`（静态句柄——含绑定的非虚方法引用）、`"method <name>"`（虚分派句柄）或`"lambda"`（闭包）。
 - `List<func<...>>`的`contains` / `indexOf`按`==`的相等性比较元素——两个指向同一函数同一实例化的独立引用算匹配（§12.1）。
 
 ### 限制

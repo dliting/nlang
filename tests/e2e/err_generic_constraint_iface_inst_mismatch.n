@@ -10,7 +10,7 @@ class NumBox<T: Comparable<int>> {
     public NumBox(T v) { f = v; }
 }
 class StrCmp implements Comparable<string> {
-    public bool less(string other) { return false; }
+    public override bool less(string other) { return false; }
 }
 int main() {
     StrCmp s = StrCmp();

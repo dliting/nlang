@@ -70,7 +70,7 @@ int[] pngSeeds() {
 // quotes what was expected against what arrived.
 int want(bool ok, string what, string detail) {
     if (!ok) {
-        io.print(what + " -- " + detail);
+        io.printLine(what + " -- " + detail);
         return 1;
     }
     return 0;
@@ -170,7 +170,7 @@ int main() {
     app.drain(5000);
     app.close();
     cleanFixtures();
-    if (bad == 0) { io.print("ok"); }
+    if (bad == 0) { io.printLine("ok"); }
     return bad;
 }
 
@@ -274,8 +274,8 @@ int legD(string base, StaticFiles assets, string notesPath) {
         "got " + res.reasonPhrase);
     bad = bad + want(res.bodyText() == "", "leg D the 304 must carry no body",
         "got " + res.bodyText());
-    bad = bad + want(res.headers.count() == 2, "leg D the bare 304 carries Date and ETag only",
-        "carried " + res.headers.count().toString() + " headers");
+    bad = bad + want(res.headers.length() == 2, "leg D the bare 304 carries Date and ETag only",
+        "carried " + res.headers.length().toString() + " headers");
     bad = bad + want(!res.headers.has("Last-Modified"), "leg D an ETag suppresses Last-Modified on 304",
         "the 304 carried Last-Modified");
     res = askIf(base + "/static/notes.txt", "If-None-Match", etag.substring(2));
@@ -294,9 +294,9 @@ int legD(string base, StaticFiles assets, string notesPath) {
         "leg D maxAgeSeconds > 0 must send Cache-Control",
         "got " + res.headers.get("Cache-Control"));
     res = askIf(base + "/static/notes.txt", "If-None-Match", etag);
-    bad = bad + want(res.statusCode == 304 && res.headers.count() == 3,
+    bad = bad + want(res.statusCode == 304 && res.headers.length() == 3,
         "leg D the 304 with maxAge carries Date, ETag and Cache-Control",
-        "answered " + res.statusCode.toString() + " with " + res.headers.count().toString() + " headers");
+        "answered " + res.statusCode.toString() + " with " + res.headers.length().toString() + " headers");
     assets.useETag = false;
     res = ask("GET", base + "/static/notes.txt");
     bad = bad + want(res.statusCode == 200 && !res.headers.has("ETag"),
@@ -523,9 +523,9 @@ int refusedRoot(string path, string what) {
     string message = "";
     try {
         StaticFiles badRoot = StaticFiles(path);
-        io.print(what + " must be refused at construction time: " + badRoot.index);
+        io.printLine(what + " must be refused at construction time: " + badRoot.index);
     } catch (http.HttpException hex) {
-        io.print(what + " refused with an HttpException, want a plain Exception: " + hex.message);
+        io.printLine(what + " refused with an HttpException, want a plain Exception: " + hex.message);
         threw = true;
     } catch (Exception ex) {
         threw = true;
@@ -534,7 +534,7 @@ int refusedRoot(string path, string what) {
     if (!threw) { return 1; }
     if (message == "") { return 1; }   // the HttpException branch already spoke
     if (!message.startsWith("web.static.StaticFiles: ") || !message.contains(path)) {
-        io.print(what + " refusal says " + message + ", want it to name the path");
+        io.printLine(what + " refusal says " + message + ", want it to name the path");
         return 1;
     }
     return 0;

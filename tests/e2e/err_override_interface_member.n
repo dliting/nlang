@@ -1,0 +1,2 @@
+interface I { public override int f(int x); }
+int main(){ return 0; }

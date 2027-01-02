@@ -15,7 +15,7 @@ int checkRejectAt(string text, string want) {
         got = e.message;
     }
     if (got == want) { return 0; }
-    io.print("reject [" + text + "] got [" + got + "] want [" + want + "]");
+    io.printLine("reject [" + text + "] got [" + got + "] want [" + want + "]");
     return 1;
 }
 
@@ -23,7 +23,7 @@ int checkRejectAt(string text, string want) {
 int checkCompact(string text, string want) {
     string got = json.parse.parse(text).serialize();
     if (got == want) { return 0; }
-    io.print("accept [" + text + "] got [" + got + "] want [" + want + "]");
+    io.printLine("accept [" + text + "] got [" + got + "] want [" + want + "]");
     return 1;
 }
 

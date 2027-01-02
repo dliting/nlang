@@ -7,9 +7,15 @@ def report_checks(report):
 
 
 def conclusion(rows):
-    statuses = {row["status"] for row in rows}
-    if "Failed" in statuses:
+    #v0.16.32 sec2: a may-fail runtime assert is idiomatic — its Failed
+    #row lands in possibleAssertFailures and neither the function nor
+    #the overall conclusion counts it as a defect.
+    defect = any(row["status"] == "Failed" and row["property"] != "runtime_assert"
+                 for row in rows)
+    if defect:
         return "defective"
+    statuses = {row["status"] for row in rows
+                if not (row["status"] == "Failed" and row["property"] == "runtime_assert")}
     if statuses - {"Verified", "Feasible", "Unreachable", "MayWrap"}:
         return "incomplete"
     return "passed"
@@ -35,6 +41,15 @@ def validate(report):
     if (sorted(report["functions"], key=lambda group: group["function"]) != expected["functions"]
             or report["totals"] != expected["totals"]):
         raise ValueError("inconsistent verification report")
-    if report.get("gate") == "passed" and (not rows or conclusion(rows) != "passed"):
+    #v0.16.32 sec2: the merge gate and the verification conclusion are
+    #independent, so a passing gate no longer implies a passed
+    #conclusion — incompleteness on contract-less sweep functions and
+    #may-fail asserts leave the gate open. What a passing gate still
+    #rules out is any real Failed row: defects block everywhere.
+    if report.get("gate") == "passed" and not rows:
+        raise ValueError("invalid passing result")
+    if report.get("gate") == "passed" and any(
+            row["status"] == "Failed" and row["property"] != "runtime_assert"
+            for row in rows):
         raise ValueError("invalid passing result")
     return rows

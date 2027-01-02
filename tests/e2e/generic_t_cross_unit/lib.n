@@ -9,7 +9,7 @@ public interface IPrint {
     string tag();
 }
 public class Doc implements IPrint {
-    string tag() { return "doc"; }
+    override string tag() { return "doc"; }
 }
 public class Plain {
 }

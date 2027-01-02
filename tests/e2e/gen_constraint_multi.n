@@ -12,8 +12,8 @@ interface Marker {
     public int mark();
 }
 class Both implements Pred, Marker {
-    public int hit() { return 1; }
-    public int mark() { return 2; }
+    public override int hit() { return 1; }
+    public override int mark() { return 2; }
 }
 //Both faces in one body: hit() rides the nominal arm, the '+'
 //arithmetic rides the family arm (T×T — literal mixing is Task 6).

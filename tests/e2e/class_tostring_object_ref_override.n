@@ -1,6 +1,6 @@
 class C {
 	public int _dummy;
-	string toString() { return "C!"; }
+	override string toString() { return "C!"; }
 }
 int main() {
 	//Phase 8e-9b P3: Object-typed reference with user override.

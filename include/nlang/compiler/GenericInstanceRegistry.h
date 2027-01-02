@@ -27,6 +27,7 @@ them when the build ends.
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -53,6 +54,10 @@ class SyntaxNode;
 class GenericInstanceRegistry
 {
 public:
+	//v0.16.27: declared and defined out-of-line — a make_unique caller
+	//with only forward-declared pointee types must not instantiate the
+	//implicit ctor's member-destruction cleanup (GCC does; MSVC defers).
+	GenericInstanceRegistry();
 	~GenericInstanceRegistry();
 
 	//The template's placeholder for the type parameter `name` at
@@ -294,18 +299,20 @@ private:
 		}
 	};
 
-	std::map<PlaceholderKey, SnField*> m_placeholders;
+	//v0.16.27: the four value-owning maps hold unique_ptr (the template
+	//and mirror maps beside them stay borrowing).
+	std::map<PlaceholderKey, std::unique_ptr<SnField>> m_placeholders;
 	std::map<const SnField*, size_t> m_placeholderIndex;
 	std::map<const SnField*, SyntaxNode*> m_placeholderTemplate;
-	std::map<InstanceKey<SnClassDecl>, SnClassDecl*> m_instances;
+	std::map<InstanceKey<SnClassDecl>, std::unique_ptr<SnClassDecl>> m_instances;
 	std::map<const SnClassDecl*, const SnClassDecl*> m_instanceTemplate;
 	//0.13.1c interface channel, parallel to the class maps (kept exact
 	//so the class paths and their consumers stay untouched).
-	std::map<InstanceKey<SnInterfaceDecl>, SnInterfaceDecl*> m_ifaceInstances;
+	std::map<InstanceKey<SnInterfaceDecl>, std::unique_ptr<SnInterfaceDecl>> m_ifaceInstances;
 	std::map<const SnInterfaceDecl*, const SnInterfaceDecl*>
 		m_ifaceInstanceTemplate;
 	//v0.13.21 struct channel, same minimal-channel ruling.
-	std::map<InstanceKey<SnStructDecl>, SnStructDecl*> m_structInstances;
+	std::map<InstanceKey<SnStructDecl>, std::unique_ptr<SnStructDecl>> m_structInstances;
 	std::map<const SnStructDecl*, const SnStructDecl*>
 		m_structInstanceTemplate;
 	std::map<const SnField*, const SnField*> m_memberRecordOwner;

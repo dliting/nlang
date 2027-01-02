@@ -9,7 +9,7 @@ import tempfile
 
 SOURCE = """@ensures(result == 0 || result == 1)
 int probe(int[] a, int i) {
-    if (a != null && i >= -a.length() && i < a.length() && a[i] == 7) { return 1; }
+    if (a != null && i >= 0 && i < a.length() && a[i] == 7) { return 1; }
     return 0;
 }
 """
@@ -27,7 +27,7 @@ def main():
             assert (run.returncode == 0) == (failure is None), report
             assert report["gate"] == ("blocked" if failure else "passed"), report
             checks = report_checks(report)
-            if failure == "Unsupported":
+            if failure in ("Unsupported", "Unknown"):
                 assert any(c["status"] == failure for c in checks), report
                 return
             if failure:
@@ -38,23 +38,25 @@ def main():
             assert {"array_nonnull", "array_bounds", "normal_return"} <= verified, report
 
         check(SOURCE)
-        check(SOURCE.replace("a != null && i >= -a.length() && i < a.length() && a[i] == 7",
-                             "null == a || i < -a.length() || i >= a.length() || a[i] == 7"))
+        check(SOURCE.replace("a != null && i >= 0 && i < a.length() && a[i] == 7",
+                             "null == a || i < 0 || i >= a.length() || a[i] == 7"))
         check(SOURCE.replace("a[i] == 7", "a[i] != a[i]").replace(
             "result == 0 || result == 1", "result == 0"))
         check(SOURCE.replace("a != null && ", ""), "array_nonnull")
-        check(SOURCE.replace("a != null && i >= -a.length() && i < a.length()",
-                             "i >= -a.length() && i < a.length() && a != null"), "array_nonnull")
-        check(SOURCE.replace("return 1;", "a[i] = 0; return 1;"), "Unsupported")
+        check(SOURCE.replace("a != null && i >= 0 && i < a.length()",
+                             "i >= 0 && i < a.length() && a != null"), "array_nonnull")
+        #v0.16.34 sec5: a store through a formal parameter stays unmodeled
+        #— the row reports Unknown now, never a silent pass.
+        check(SOURCE.replace("return 1;", "a[i] = 0; return 1;"), "Unknown")
         check(SOURCE.replace("int[] a", "int[] a, int[] b").replace("a[i]", "b[i]"),
               "array_nonnull")
+        low = check(SOURCE.replace("i >= 0", "i >= -1"), "array_bounds")
+        assert low["i"] == "-1", low
         high = check(SOURCE.replace("i < a.length()", "i <= a.length()"), "array_bounds")
         assert high["i"] == high["a.length"], high
 
         fixed = SOURCE.replace("a != null &&", "a != null && a.length() == 1 &&")
-        #A negative lower-bound violation is -len-1; pin it on the
-        #fixed-length case so the counterexample is deterministic.
-        for mutant, expected in [(fixed.replace("i >= -a.length()", "i >= -a.length() - 1"), "-2"),
+        for mutant, expected in [(fixed.replace("i >= 0", "i >= -2"), "-2"),
                                  (fixed.replace("i < a.length()", "i <= a.length()"), "1")]:
             values = check(mutant, "array_bounds")
             assert values["i"] == expected and values["a.length"] == "1", values

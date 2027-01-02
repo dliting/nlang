@@ -1,6 +1,6 @@
 class Base {
 	public int _dummy;
-	string toString() { return "Base"; }
+	override string toString() { return "Base"; }
 }
 class Derived : Base {
 	public int _d;

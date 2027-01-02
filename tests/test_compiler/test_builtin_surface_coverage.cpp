@@ -24,7 +24,9 @@
 #include "builder/BindingTable.h"    //IsHandleClassName
 #include "SyntaxTree.h"
 #include <algorithm>
+#ifndef Q_MOC_RUN
 #include <filesystem>
+#endif
 #include <fstream>
 #include <string>
 #include <vector>
@@ -251,7 +253,7 @@ void TestBuiltinSurfaceCoverage::setSurfaceCarriesFullMethodFace()
                 names.push_back(fn.Name());
         //The eight pinned methods (spec D-6), each declared exactly
         //once; the ninth function member is the constructor.
-        for (const char* method : {"add", "contains", "remove", "count",
+        for (const char* method : {"add", "contains", "remove", "length",
             "clear", "copy", "values", "toString"})
         {
             auto hits = std::count(names.begin(), names.end(),

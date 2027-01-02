@@ -35,17 +35,23 @@ namespace nlang
 ModuleBuilder::ModuleBuilder(const BuildParams &params,
 	CompileLogger &logger):
 	m_upEnv(std::make_unique<BuildEnvironment>(params, logger)),
-	m_upTransUnits(std::make_unique<PtrList<TranslationUnit>>())
+	m_upTransUnits(std::make_unique<std::list<std::unique_ptr<TranslationUnit>>>())
 {
+	//v0.16.29 (design §1.3): the registry reads roots through its own
+	//tree handle; the builder owns the tree, so it hands the handle
+	//over at construction. The guard member (declared last) already
+	//installed the tree as the current tree.
+	m_upEnv->Registry().AttachTree(*m_upTree);
 }
 
 ModuleBuilder::~ModuleBuilder()
 {
-	for (auto pUnit : *m_upTransUnits)
-		delete pUnit;
-	// m_upTransUnits and m_upEnv are now unique_ptr - auto-deleted
-	// Clear the AST to avoid static destruction order issues.
-	TheAST().Clear();
+	// v0.16.27: the TU elements are unique_ptr too — the list's own
+	// destructor releases them; the hand-delete loop is gone.
+	// v0.16.29: the builder's tree dies with m_upTree (RAII); the
+	// guard member (declared last) already restored the current-tree
+	// slot, and the static-destruction-order note that motivated the
+	// old TheAST().Clear() is gone with the singleton.
 }
 
 const ModuleRegistry& ModuleBuilder::Registry() const
@@ -55,6 +61,11 @@ const ModuleRegistry& ModuleBuilder::Registry() const
 
 bool ModuleBuilder::AnalyzeSource(const std::string &source)
 {
+	//v0.16.29 (design §1.3 four-entry guard): the WORKING builder is
+	//the current tree for the duration of the entry point — an older
+	//builder working while a younger one is alive resolves mirrors in
+	//its own tree, not the younger's.
+	CurrentTreeGuard currentTree{ *m_upTree };
 	return m_upEnv->Params().m_SourceFiles.size() == 1 &&
 		source.find('\0') == std::string::npos &&
 		PrepareUnits(source.c_str()) && ResolveAll();
@@ -62,6 +73,10 @@ bool ModuleBuilder::AnalyzeSource(const std::string &source)
 
 bool ModuleBuilder::AnalyzeFiles()
 {
+	//v0.16.29 (design §1.3 four-entry guard): same shape as
+	//AnalyzeSource — the working builder owns the current-tree slot
+	//for the entry point's duration.
+	CurrentTreeGuard currentTree{ *m_upTree };
     return !m_upEnv->Params().m_SourceFiles.empty() && PrepareUnits() && ResolveAll();
 }
 
@@ -131,14 +146,15 @@ bool ModuleBuilder::ResolveAll()
 	return !m_upEnv->HasError();
 }
 
-//Phase 9c cross-module: built-in types must be available BEFORE parser
-//runs (parser resolves "int" / "float" / "string" to SnBuiltinDataType
-//singletons constructed by BuildFromRuntime). Clear first to drop any
-//stale state from a prior build on the same SyntaxTree singleton.
+//Phase 9c cross-module: built-in types must be available BEFORE the
+//parser runs (it resolves "int" / "float" / "string" to the
+//SnBuiltinDataType mirrors BuildFromRuntime constructs). Clear first
+//to drop stale state from a prior build on THIS builder's tree (a
+//second build on the same builder reuses the same tree).
 void ModuleBuilder::InitSyntaxTree()
 {
-	TheAST().Clear();
-	TheAST().BuildFromRuntime(*m_upEnv);
+	m_upTree->Clear();
+	m_upTree->BuildFromRuntime(*m_upEnv);
 }
 
 //Register every TU's module path (owner tagging happens in
@@ -158,7 +174,7 @@ bool ModuleBuilder::RegisterUnits()
 	m_upDetachedImportHolders.clear();
 	std::vector<std::string> regErrors;
 	uint32_t moduleIndex = 0;
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		//Library TUs (parsed from a search-path <pkg>.n) are registered
 		//with isLibrary so they are compiled in but not project modules.
@@ -230,8 +246,8 @@ void ModuleBuilder::ParseTransUnits(const char *source)
 		m_projectSourceFiles.insert(
 			std::filesystem::absolute(std::filesystem::path(sFilePath),
 				fsError).lexically_normal().string());
-		TranslationUnit *pTransUnit = new TranslationUnit(sFilePath);
-		m_upTransUnits->push_back(pTransUnit);
+		auto* pTransUnit = m_upTransUnits->emplace_back(
+			std::make_unique<TranslationUnit>(sFilePath)).get();
 		parser.ParseUnit(*pTransUnit, m_upEnv->ContainFlags(MBF_ParserDebug), source);
 	}
 }
@@ -285,7 +301,7 @@ void ModuleBuilder::ExpandTypeAliases()
 	//path here; TU order == module index).
 	std::map<std::string, SnNamespace*> unitRootByPath;
 	uint32_t moduleIndex = 0;
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		if (registry.IsPreludeModule(moduleIndex))
 			preludeRoots.push_back(pTransUnit->Root());
@@ -293,7 +309,7 @@ void ModuleBuilder::ExpandTypeAliases()
 			= pTransUnit->Root();
 		++moduleIndex;
 	}
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		checker.CheckUnitAliases(*pTransUnit, TreeRoot(), preludeRoots,
 			ImportedRootsOf(*pTransUnit, unitRootByPath));
@@ -306,7 +322,7 @@ void ModuleBuilder::MergeTransUnits()
 	SnNamespace &root = TreeRoot();
 	//TU order == module index (ModuleRegistry registration contract).
 	uint32_t moduleIndex = 0;
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		NLANG_ASSERT(pTransUnit->Root());
 		//Tag this unit's top-level members (and namespace members,
@@ -316,12 +332,12 @@ void ModuleBuilder::MergeTransUnits()
 		root.MergeFrom(*pTransUnit->Root(), *m_upEnv);
 		//Drop the owner tags of nodes still left in the unit: a
 		//namespace declared by several TUs merges member-wise, so the
-		//losing NS shell stays in the unit root and dies with it. The
-		//owner table is pointer-keyed — keeping the dead shell's entry
-		//would let a later allocation reusing that address (e.g. a
-		//GetBuiltinClassDecl SnClassDecl created during resolution)
-		//silently inherit a stale owner. Only shells (and members left
-		//by error paths) remain here, so the sweep is cheap.
+		//losing NS shell (plus any error-path members) stays in the
+		//unit root until ClearRoot destroys it below. The owner table
+		//is pointer-keyed — keeping the dead shell's entry would let a
+		//later allocation reusing that address (e.g. a GetBuiltinClassDecl
+		//SnClassDecl created during resolution) silently inherit a
+		//stale owner, so erase first, destroy after.
 		EraseUnitOwners(*pTransUnit->Root());
 		pTransUnit->ClearRoot();
 		++moduleIndex;
@@ -335,7 +351,7 @@ void ModuleBuilder::ResolveUsingLists()
 {
 	SnNamespace &root = TreeRoot();
 	ExprResolver resolver(*m_upEnv);
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		auto pUsings = pTransUnit->Usings();
 		NLANG_ASSERT(pUsings);

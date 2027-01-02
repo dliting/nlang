@@ -39,7 +39,7 @@ static const BindingRow s_LiteralRows[] = {
 	{"thread", "thread.isCancelled", INTR_Thread_IsCancelled},
 	{"thread", "thread.detach",      INTR_Thread_Detach},
 	{"thread", "thread.isFailed", INTR_Thread_IsFailed},
-	{"thread", "thread.failure",  INTR_Thread_Failure},
+	{"thread", "thread.getFailure", INTR_Thread_Failure},
 	//Cluster 1 (Mutex/Semaphore): declared in stdlib/concurrent.n
 	//(concurrency import redesign). The type-member stamping arm binds
 	//the declared native records onto the intrinsic channel; ctor keys
@@ -129,7 +129,7 @@ static const BindingRow s_LiteralRows[] = {
 	{"containers", "Dict.containsKey", INTR_Dict_ContainsKey},
 	{"containers", "Dict.remove",     INTR_Dict_Remove},
 	{"containers", "Dict.clear",      INTR_Dict_Clear},
-	{"containers", "Dict.count",      INTR_Dict_Count},
+	{"containers", "Dict.length",     INTR_Dict_Count},
 	{"containers", "Dict.keys",       INTR_Dict_Keys},
 	{"containers", "Dict.copy",       INTR_Dict_Copy},
 	{"containers", "Dict.toString",   INTR_Dict_toString},

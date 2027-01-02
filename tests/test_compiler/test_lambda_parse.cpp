@@ -463,19 +463,21 @@ int main()
 {
     nlang::Runtime::StaticInit();
     nlang::TypeCastInfo::StaticInit();
-    //Prime the global AST with the builtin type nodes, exactly like
+    //Prime a local tree with the builtin type nodes, exactly like
     //ModuleBuilder::InitSyntaxTree before the parser runs: SnLiteralExpr
-    //construction looks its type node up in TheAST, so a bare process
-    //without this priming asserts on the first literal. The priming
-    //environment lives for the whole process (leaked): the AST nodes it
-    //resolves names for stay in the global tree after the call, and
-    //production keeps the building environment alive alongside them.
-    auto *pPrimingLogger = new nlang::ListCompileLogger();
-    auto *pPrimingParams = new nlang::BuildParams();
-    auto *pPrimingEnv = new nlang::BuildEnvironment(*pPrimingParams,
-        *pPrimingLogger);
-    nlang::TheAST().Clear();
-    nlang::TheAST().BuildFromRuntime(*pPrimingEnv);
+    //construction looks its type node up in the current tree, so a
+    //bare process without this priming asserts on the first literal.
+    nlang::ListCompileLogger primingLogger;
+    nlang::BuildParams primingParams;
+    nlang::BuildEnvironment primingEnv(primingParams, primingLogger);
+    //v0.16.29 stack form (design §1.3): a local tree under a
+    //CurrentTreeGuard replaces the process singleton — literal
+    //construction resolves against the guarded tree, and the guard
+    //dies before the tree and env unwind (row G's order is now
+    //structural).
+    nlang::SyntaxTree primingTree;
+    nlang::CurrentTreeGuard primingGuard(primingTree);
+    primingTree.BuildFromRuntime(primingEnv);
     std::fprintf(stderr, "priming ok\n");
     TestLambdaShapes();
     std::fprintf(stderr, "shapes ok\n");

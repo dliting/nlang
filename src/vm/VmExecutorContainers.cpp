@@ -227,14 +227,14 @@ bool VmExecutor::FuncRecordValuesEqual(int32_t a, int32_t b) const
         || static_cast<size_t>(a) >= m_structHeap.size()
         || static_cast<size_t>(b) >= m_structHeap.size())
         return false;
-    //The record is {target, receiver, form, descIdx} in cells 0..3
-    //(OpMakeFunc and the bound/virtual creates); OpFuncEquality
-    //compares exactly these four cells — v2.23 adds the descriptor
-    //row, so two instantiations of one generic never compare equal.
+    //v0.14.32: six cells — {target, receiver, form, desc/name,
+    //signature, ownCount}. Equality compares every cell: a virtual
+    //handle's name/signature/own count are part of its identity.
     const auto& recA = m_structHeap[static_cast<size_t>(a)];
     const auto& recB = m_structHeap[static_cast<size_t>(b)];
     return recA[0] == recB[0] && recA[1] == recB[1] && recA[2] == recB[2]
-        && recA[3] == recB[3];
+        && recA[3] == recB[3] && recA[4] == recB[4]
+        && recA[5] == recB[5];
 }
 
 namespace {

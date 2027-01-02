@@ -19,6 +19,9 @@
 #include <ipexport.h>   //IP_SUCCESS / IP_TIMEOUT / IP_DEST_UNREACHABLE
 #else
 #include <cerrno>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <unistd.h>
 #endif
 
 using namespace nlang;   //the brief's test body calls the entries unqualified
@@ -60,11 +63,13 @@ static void TestTcpLoopbackRoundTrip() {
         ;
     CHECK(n == 3);
     CHECK(got[0] == 10 && got[1] == 20 && got[2] == 30);
-    //EOF after peer shutdown.
+    //EOF after peer shutdown. Linux can surface WouldBlock before the
+    //FIN lands, so -1 inside the budget means keep waiting (the data
+    //loop above uses the same idiom); only n >= 0 ends the wait.
     NetShutdownWrite(cli);
     NetClose(cli);
     n = -1;
-    for (int spin = 0; spin < 10000 && ((n = NetRecv(srv, got, 3)) > 0); ++spin)
+    for (int spin = 0; spin < 10000 && ((n = NetRecv(srv, got, 3)) < 0); ++spin)
         ;
     CHECK(n == 0);   //EOF
     NetClose(srv);
@@ -111,6 +116,23 @@ static bool OsLoopbackIcmpAlive() {
 #endif
 }
 
+//Unprivileged DGRAM-ICMP capability: stock Linux confines it with
+//net.ipv4.ping_group_range, and the setuid ping binary above passes the
+//OS oracle while the socket() the platform opens is denied (WSL and
+//default server images). Probe the same socket the implementation
+//opens so a stock box reports a visible skip, not a code failure.
+static bool DgramIcmpAvailable() {
+#ifdef _WIN32
+    return true;   //IcmpSendEcho2 needs no capability grant
+#else
+    const int probe = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
+    if (probe < 0)
+        return false;
+    close(probe);
+    return true;
+#endif
+}
+
 static void TestResolveAndIcmp() {
     std::vector<NetEndpoint> eps;
     CHECK(NetResolve("localhost", 80, eps));
@@ -121,6 +143,11 @@ static void TestResolveAndIcmp() {
     if (!OsLoopbackIcmpAlive()) {
         std::cerr << "SKIP live loopback echo: OS ping fails "
                      "(ambient ICMP interception)\n";
+        return;
+    }
+    if (!DgramIcmpAvailable()) {
+        std::cerr << "SKIP live loopback echo: unprivileged DGRAM ICMP "
+                     "is denied (net.ipv4.ping_group_range)\n";
         return;
     }
     const uint8_t payload[4] = { 'p', 'i', 'n', 'g' };
@@ -165,12 +192,57 @@ static void TestSendWouldBlockVerdict() {
 #endif
 }
 
+//R-6: the wire port is 16-bit; the old helpers cast the int argument
+//straight through, so 65536 silently became the ephemeral port 0 and
+//70000 became 4464. Every port outside 0..65535 must be refused, and
+//the boundaries must stay legal.
+static void TestPortRangeValidation() {
+    CHECK(NetPlatformInit());
+    const int ls = NetOpenTcpStream(NetFamily::Inet);
+    CHECK(ls >= 0);
+    //65536 truncated to u16 is 0 - the ephemeral port - so the old
+    //code bound a port nobody asked for and reported success.
+    CHECK(NetBind(ls, "127.0.0.1", 65536) == -1);
+    CHECK(NetBind(ls, "127.0.0.1", -1) == -1);
+    CHECK(NetBind(ls, "127.0.0.1", 70000) == -1);
+    //0 (ephemeral) stays legal; the fd survives the refused binds.
+    CHECK(NetBind(ls, "127.0.0.1", 0) == 0);
+    CHECK(NetLocalPort(ls) > 0);
+    NetClose(ls);
+    //The upper boundary stays legal.
+    const int hi = NetOpenTcpStream(NetFamily::Inet);
+    CHECK(hi >= 0);
+    CHECK(NetBind(hi, "127.0.0.1", 65535) == 0);
+    NetClose(hi);
+}
+
+static void TestIcmpReplyRtt() {
+    //R-1: the Windows reply encoding is a pure function too — a
+    //successful reply answers the API's measured milliseconds (0 is
+    //legitimate on loopback), a timeout answers -1, and the
+    //unreachable/error family answers -2 so the caller arms the
+    //honest "host unreachable" splice. replyArrived gates the
+    //success arm: without it a zero-filled reply buffer must not
+    //read as a 0-ms success. Pinned without a live network beside
+    //TestIcmpStatusVerdict.
+#ifdef _WIN32
+    CHECK(NetIcmpReplyRtt(IP_SUCCESS, 42, true) == 42);
+    CHECK(NetIcmpReplyRtt(IP_SUCCESS, 0, true) == 0);
+    CHECK(NetIcmpReplyRtt(IP_REQ_TIMED_OUT, 0, false) == -1);
+    CHECK(NetIcmpReplyRtt(IP_DEST_HOST_UNREACHABLE, 0, false) == -2);
+    CHECK(NetIcmpReplyRtt(IP_GENERAL_FAILURE, 0, false) == -2);
+    CHECK(NetIcmpReplyRtt(IP_SUCCESS, 0, false) == -1);
+#endif
+}
+
 int main() {
     TestTcpLoopbackRoundTrip();
     TestWouldBlock();
     TestUdpRoundTrip();
     TestResolveAndIcmp();
+    TestPortRangeValidation();
     TestIcmpStatusVerdict();
+    TestIcmpReplyRtt();
     TestSendWouldBlockVerdict();
     std::printf(g_failures ? "FAILED %d\n" : "ok\n", g_failures);
     return g_failures == 0 ? 0 : 1;

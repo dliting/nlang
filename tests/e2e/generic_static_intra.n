@@ -14,7 +14,7 @@ class Tag<T> {
         // (the T→Object upcast carrier is a separate 0.13.1a task).
         if ("v=" + v != "v=7") { return "c1"; }
         if (v + "!" != "7!") { return "c2"; }
-        io.print("v=" + v);
+        io.printLine("v=" + v);
         Object oi = 7;
         T back = oi as T;
         if (!same(back, v)) { return "a"; }

@@ -11,8 +11,26 @@ files include it.
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <type_traits>
 
 namespace tensor {
+
+//The ascending comparison with the NaN rule (the sort family's and
+//unique's shared host-side rule): a NaN never sorts before anything
+//and never equals a value — numpy's rule. The device side keeps its
+//own __device__ twin (SortLessDev); nvcc cannot share host templates.
+template <typename T>
+inline bool NanLess(T a, T b) {
+    if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>) {
+        const bool aNan = a != a;
+        const bool bNan = b != b;
+        if (aNan)
+            return false;   //a NaN never sorts before anything
+        if (bNan)
+            return true;    //anything sorts before a NaN
+    }
+    return a < b;
+}
 
 //The view's data pointer aliases the record's raw cells; each element
 //type reads/writes its own carrier width. elemCellBytes is asserted by
@@ -291,13 +309,17 @@ void TensorMatmul(NativeHost* host, uint8_t* ret, const uint8_t* args,
 //--- view entries (tensor_views.cpp, v0.12.7 Task 12) ---------------------------
 //transpose dispatches on argc: 1 = full axis reversal, 2 = permutation
 //(axes). flatten/reshape view contiguous sources and materialize the
-//rest; slice is the all-axes function form; broadcastTo is the
-//read-only zero-stride view.
+//rest; contiguous is the explicit materialization surface (the original
+//handle when already row-major contiguous, a dense copy otherwise);
+//slice is the all-axes function form; broadcastTo is the read-only
+//zero-stride view.
 
 void TensorSlice(NativeHost* host, uint8_t* ret, const uint8_t* args,
                  int argc);
 void TensorBroadcastTo(NativeHost* host, uint8_t* ret, const uint8_t* args,
                        int argc);
+void TensorContiguous(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                      int argc);
 
 //Scalar arms of the elementwise family: registered under their own
 //names (addScalar/...) because the array and scalar forms share argc=2;
@@ -341,13 +363,141 @@ void TensorUniformD(NativeHost* host, uint8_t* ret, const uint8_t* args,
 //--- v0.13.7 phase 2: index/expression surface (tensor_gather.cpp) ---
 void TensorGather(NativeHost* host, uint8_t* ret, const uint8_t* args,
                   int argc);
+//v0.14.21: rank-1 positional selection, the gather1d entry behind the
+//`a[indices]` read sugar (shares the gather body with axis 0 forced).
+void TensorGather1D(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc);
 void TensorArgMax(NativeHost* host, uint8_t* ret, const uint8_t* args,
                   int argc);
 void TensorArgMin(NativeHost* host, uint8_t* ret, const uint8_t* args,
                   int argc);
 void TensorEq(NativeHost* host, uint8_t* ret, const uint8_t* args,
               int argc);
+void TensorNe(NativeHost* host, uint8_t* ret, const uint8_t* args,
+              int argc);
+void TensorGt(NativeHost* host, uint8_t* ret, const uint8_t* args,
+              int argc);
+void TensorGe(NativeHost* host, uint8_t* ret, const uint8_t* args,
+              int argc);
+void TensorLt(NativeHost* host, uint8_t* ret, const uint8_t* args,
+              int argc);
+void TensorLe(NativeHost* host, uint8_t* ret, const uint8_t* args,
+              int argc);
+void TensorEqScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc);
+void TensorNeScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc);
+void TensorGtScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc);
+void TensorGeScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc);
+void TensorLtScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc);
+void TensorLeScalar(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc);
+//--- v0.14.2: the mask-select surface (tensor_where.cpp) ---
+void TensorWhere(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                 int argc);
+void TensorWhereYScalar(NativeHost* host, uint8_t* ret,
+                        const uint8_t* args, int argc);
+void TensorWhereXScalar(NativeHost* host, uint8_t* ret,
+                        const uint8_t* args, int argc);
+//--- v0.14.2: the scatter surface (tensor_scatter.cpp) ---
+void TensorScatter(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                   int argc);
+void TensorScatterScalar(NativeHost* host, uint8_t* ret,
+                         const uint8_t* args, int argc);
+void TensorScatterInto(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                       int argc);
+void TensorScatterIntoScalar(NativeHost* host, uint8_t* ret,
+                             const uint8_t* args, int argc);
+//--- v0.14.6: the stable sort surface (tensor_sort.cpp) ---
+void TensorSort(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                int argc);
+void TensorArgSort(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                   int argc);
+//The exported sort CPU walk wrappers (the CPU table's slots call
+//them).
+void SortCpuF32(const NativeArrayView& a, int32_t axis, bool withIndices,
+                NativeArrayView& dst);
+void SortCpuF64(const NativeArrayView& a, int32_t axis, bool withIndices,
+                NativeArrayView& dst);
+void SortCpuI32(const NativeArrayView& a, int32_t axis, bool withIndices,
+                NativeArrayView& dst);
+void SortCpuI64(const NativeArrayView& a, int32_t axis, bool withIndices,
+                NativeArrayView& dst);
+//--- v0.14.7: the argsort consumer (tensor_take_along.cpp) ---
+void TensorTakeAlong(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                     int argc);
+//The exported takeAlong CPU walk wrappers (the CPU table's slots call
+//them).
+void TakeAlongCpuF32(const NativeArrayView& a, int32_t axis,
+                     const int32_t* indices, NativeArrayView& dst);
+void TakeAlongCpuF64(const NativeArrayView& a, int32_t axis,
+                     const int32_t* indices, NativeArrayView& dst);
+void TakeAlongCpuI32(const NativeArrayView& a, int32_t axis,
+                     const int32_t* indices, NativeArrayView& dst);
+void TakeAlongCpuI64(const NativeArrayView& a, int32_t axis,
+                     const int32_t* indices, NativeArrayView& dst);
+//--- v0.14.7: the dedup pair (tensor_unique.cpp) ---
+void TensorUnique(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                  int argc);
+void TensorUniqueCounts(NativeHost* host, uint8_t* ret,
+                        const uint8_t* args, int argc);
+//--- v0.14.7: the accumulate twins (tensor_scatter.cpp) ---
+void TensorScatterAdd(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                      int argc);
+void TensorScatterAddInto(NativeHost* host, uint8_t* ret,
+                          const uint8_t* args, int argc);
+//The exported CPU walk wrappers (the CPU table's slots call them).
+void ScatterCpuF32(NativeHost* host, const NativeArrayView& a,
+                   int32_t axis, const NativeArrayView& indices,
+                   const NativeArrayView& values, NativeArrayView& dst,
+                   bool valuesScalar, double sv, int32_t* errorOut);
+void ScatterAddCpuF32(NativeHost* host, const NativeArrayView& a,
+                      int32_t axis, const NativeArrayView& indices,
+                      const NativeArrayView& values, NativeArrayView& dst,
+                      bool valuesScalar, double sv, int32_t* errorOut);
+void ScatterAddCpuF64(NativeHost* host, const NativeArrayView& a,
+                      int32_t axis, const NativeArrayView& indices,
+                      const NativeArrayView& values, NativeArrayView& dst,
+                      bool valuesScalar, double sv, int32_t* errorOut);
+void ScatterAddCpuI32(NativeHost* host, const NativeArrayView& a,
+                      int32_t axis, const NativeArrayView& indices,
+                      const NativeArrayView& values, NativeArrayView& dst,
+                      bool valuesScalar, int64_t isv, int32_t* errorOut);
+void ScatterAddCpuI64(NativeHost* host, const NativeArrayView& a,
+                      int32_t axis, const NativeArrayView& indices,
+                      const NativeArrayView& values, NativeArrayView& dst,
+                      bool valuesScalar, int64_t isv, int32_t* errorOut);
+void ScatterCpuF64(NativeHost* host, const NativeArrayView& a,
+                   int32_t axis, const NativeArrayView& indices,
+                   const NativeArrayView& values, NativeArrayView& dst,
+                   bool valuesScalar, double sv, int32_t* errorOut);
+void ScatterCpuI32(NativeHost* host, const NativeArrayView& a,
+                   int32_t axis, const NativeArrayView& indices,
+                   const NativeArrayView& values, NativeArrayView& dst,
+                   bool valuesScalar, int64_t isv, int32_t* errorOut);
+void ScatterCpuI64(NativeHost* host, const NativeArrayView& a,
+                   int32_t axis, const NativeArrayView& indices,
+                   const NativeArrayView& values, NativeArrayView& dst,
+                   bool valuesScalar, int64_t isv, int32_t* errorOut);
 void TensorOneHot(NativeHost* host, uint8_t* ret, const uint8_t* args,
                   int argc);
+//--- v0.14.8: the slice-assignment write half (tensor_assign_into.cpp) ---
+void TensorAssignInto(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                      int argc);
+void TensorAssignIntoS(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                       int argc);
+//The exported CPU walks (the CPU table's slots call them; the walks
+//are file-local in tensor_assign_into.cpp).
+void AssignIntoCpuF32(NativeArrayView& view, const NativeArrayView& values);
+void AssignIntoCpuF64(NativeArrayView& view, const NativeArrayView& values);
+void AssignIntoCpuI32(NativeArrayView& view, const NativeArrayView& values);
+void AssignIntoCpuI64(NativeArrayView& view, const NativeArrayView& values);
+void AssignIntoScalarCpuF32(NativeArrayView& view, double sv);
+void AssignIntoScalarCpuF64(NativeArrayView& view, double sv);
+void AssignIntoScalarCpuI32(NativeArrayView& view, int64_t sv);
+void AssignIntoScalarCpuI64(NativeArrayView& view, int64_t sv);
 
 } // namespace tensor

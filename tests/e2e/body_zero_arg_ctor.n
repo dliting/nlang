@@ -1,5 +1,5 @@
 class C { public int x; public C(){ x = 42; } }
 int main() {
-    C c();
+    C c = C();
     return c.x;
 }

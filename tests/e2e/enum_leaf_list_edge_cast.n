@@ -31,7 +31,7 @@ int main() {
         Object r = os as Box<List<int>>;
         acc = acc + 4;             // hole if the enum leaf compares equal
     } catch (InvalidCastException e) { acc = acc + 8; }
-    if (acc == 1 + 8) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 8) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

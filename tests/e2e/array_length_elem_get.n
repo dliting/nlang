@@ -5,6 +5,6 @@ import io;
 int main() {
     List<string[]> l = {};
     l.add(string[1]);
-    io.print(l.get(0).length());
+    io.printLine(l.get(0).length());
     return 0;
 }

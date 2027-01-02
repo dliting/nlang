@@ -7,15 +7,15 @@
 import io;
 
 class Badge {
-    public string toString() { return "badge"; }
+    public override string toString() { return "badge"; }
 }
 
 string wrap(string s) { return "[" + s + "]"; }
 
 int main() {
     Badge b = Badge();
-    io.print(wrap(b));
+    io.printLine(wrap(b));
     func<string, string> f = wrap;
-    io.print(wrap(f));
+    io.printLine(wrap(f));
     return 0;
 }

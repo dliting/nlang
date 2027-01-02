@@ -44,7 +44,7 @@ int byteDomain() {
     int caught = 0;
     try { s.addBig(); } catch (DomainException e) {
         caught = 1;
-        io.eprint(e.message);
+        io.eprintLine(e.message);
     }
     if (caught != 1) { return 3; }
     try { s.raddBig(); } catch (DomainException e) { caught = 2; }

@@ -8,6 +8,7 @@
 #include "PrimitiveTypes.h"
 #include <string>
 #include <list>
+#include <typeinfo>
 #include "StackDump.h"
 
 namespace nlang
@@ -28,6 +29,14 @@ public:
 
 	virtual std::string ValueToString(const void *pValue) const = 0;
 
+	//C++ type_info of a value of this type, or null when the type has no
+	//builtin C++ carrier. Variant records this in its ctor so Get<T> can
+	//assert the requested cast matches the stored value's C++ type.
+	virtual const std::type_info* CppTypeIdPtr() const
+	{
+		return nullptr;
+	}
+
 	bool operator==(const RnDataType &rhs) const
 	{
 		return &rhs == this;
@@ -46,13 +55,19 @@ class NLANG_RUNTIME_API RnBuiltinDataType : public RnDataType
 public:
 	static const NodeBits s_DefaultFlags = NF_Type | NF_Field | NF_Plain | NF_DontDelete;
 public:
-	RnBuiltinDataType(NodeKind kind, const char* szName, 
-		const type_info &cppTypeId);
+	RnBuiltinDataType(NodeKind kind, const char* szName,
+		const std::type_info &cppTypeId);
 
 	//Get the c++ typeid of this type.
-	const type_info &CppTypeId() const
+	const std::type_info &CppTypeId() const
 	{
 		return m_CppTypeId;
+	}
+
+	//Pointer form of the above (see RnDataType::CppTypeIdPtr).
+	const std::type_info* CppTypeIdPtr() const override
+	{
+		return &m_CppTypeId;
 	}
 
 	void InitValue(void *pDst, const void *pSrc) const override;
@@ -73,7 +88,7 @@ protected:
 
 	static const char *NameOf(NodeKind);
 private:
-	const type_info &m_CppTypeId;
+	const std::type_info &m_CppTypeId;
 };
 
 template<NodeKind KIND, class CPP_T>

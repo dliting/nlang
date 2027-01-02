@@ -20,7 +20,7 @@ int main() {
     int q = 0;
     int r = 0;
     divmod(17, 5, q, r);            // q=3, r=2
-    io.print("17 = 5*" + q + " + " + r);
+    io.printLine("17 = 5*" + q + " + " + r);
     if (add(q) == 13 && r == 2)     // b缺省为10
         return 13;
     return 1;
@@ -63,7 +63,7 @@ native int natAdd(int a, int b);          // 无函数体：实现由宿主提�
 int quad(int x) { return natAdd(x, x); }  // NLang函数可以包装native函数
 ```
 
-输出：无——本片段只展示声明侧（能通过编译；真正调用需要宿主侧实现）。`native`函数没有函数体，实现由宿主进程提供：自由函数以`<包名>.<函数名>`为键，命令行工具在搜索路径上定位`nlang_<首段>.dll`——首段即`<包名>`第一个点之前的段（§7.5）——嵌入宿主则按名称注册实现。标准库的`io.print`就是这样一个native函数（`stdlib/io.n`中声明为`native void print(string)`，实现随`nlang_io.dll`分发）。调用直接交给内建实现执行，不在NLang侧产生函数调用（不占用调用栈）；NLang侧的包装函数（如`quad`）则是普通函数。
+输出：无——本片段只展示声明侧（能通过编译；真正调用需要宿主侧实现）。`native`函数没有函数体，实现由宿主进程提供：自由函数以`<包名>.<函数名>`为键，命令行工具在搜索路径上定位`nlang_<首段>.dll`——首段即`<包名>`第一个点之前的段（§7.5）——嵌入宿主则按名称注册实现。标准库的`io.printLine`就是这样一个native函数（`stdlib/io.n`中声明为`native void printLine(string)`，实现随`nlang_io.dll`分发）。调用直接交给内建实现执行，不在NLang侧产生函数调用（不占用调用栈）；NLang侧的包装函数（如`quad`）则是普通函数。
 
 详见[规范/函数](../specification/07-functions/index.md)。
 
@@ -78,8 +78,8 @@ import io;
 import utils.helper;
 
 int main() {
-    io.print(twice(21));            // 同目录helper.n：非限定调用，免import
-    io.print(utils.helper.answer());// 子目录：import后用模块路径限定
+    io.printLine(twice(21));            // 同目录helper.n：非限定调用，免import
+    io.printLine(utils.helper.answer());// 子目录：import后用模块路径限定
     if (utils.helper.answer() == 42)
         return 42;
     return 1;
@@ -116,7 +116,7 @@ int answer() { return 42; }
     ncc build -p modules.nproj -o modules.npkg
     nvm modules.npkg                # 输出42、42，退出码42
 
-工程文件的完整参考见[ncc](../cli-tools/ncc.md)页。标准库包（`io`/`math`/`fs`/`thread`/`concurrent`）同样要先`import`才能调用——本页每个用到`io.print`的片段顶部的`import io;`就是它；漏写会得到编译错误「Package 'io' is not imported」。
+工程文件的完整参考见[ncc](../cli-tools/ncc.md)页。标准库包（`io`/`math`/`fs`/`thread`/`concurrent`）同样要先`import`才能调用——本页每个用到`io.printLine`的片段顶部的`import io;`就是它；漏写会得到编译错误「Package 'io' is not imported」。
 
 `import`还支持递归通配：`import utils.*;`一次性导入`utils/`及其全部嵌套子目录（调用仍写全限定`utils.helper.f()`）。重复导入、通配与精确混合都是幂等的，效果取并集。
 

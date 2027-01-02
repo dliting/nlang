@@ -142,8 +142,7 @@ class FormFile {
         // Step 3: a bare dot segment is no usable filename on Windows or
         // POSIX; ".gitignore" is not a dot segment.
         if (s == "." || s == "..") { s = ""; }
-        // Step 4: strip the client's directory path (ruling 31: this
-        // class carries its own stripper, Form.stripPath is unreachable).
+        // Step 4: strip the client's directory path (ruling 31).
         s = FormFile.tailOf(s);
         // Step 5: a device name keeps its spelling and gains an "_".
         if (FormFile.isReservedName(s)) { s = "_" + s; }
@@ -163,11 +162,13 @@ class FormFile {
         return s;
     }
 
-    // The client-path stripper of ruling 31, class-local because
-    // Form.stripPath is a Form private. Both separators count; the scan
-    // runs over byte indices (charAt would throw inside a UTF-8
+    // The client-path stripper of ruling 31. Both separators count; the
+    // scan runs over byte indices (charAt would throw inside a UTF-8
     // sequence) and answers after the last hit, so a trailing separator
-    // yields the empty name and step 7's fallback.
+    // yields the empty name and step 7's fallback. Deliberately not the
+    // fs lexical family: sanitizing client input must count the
+    // backslash and answer empty after a trailing separator, which
+    // fs.basename (the Go filepath rules, backslash ordinary) does not.
     private static string tailOf(string s) {
         byte[] cells = io.toBytes(s);
         for (int i = cells.length() - 1; i >= 0; i = i - 1) {

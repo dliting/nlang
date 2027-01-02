@@ -40,7 +40,7 @@ int main() {
     thread.join(c);
     thread.join(d);
     int peakObserved = s.peak;
-    io.print("peak inside the section: ${peakObserved} (limit 2)");
+    io.printLine("peak inside the section: ${peakObserved} (limit 2)");
     if (peakObserved == 2) {
         return 17;
     }

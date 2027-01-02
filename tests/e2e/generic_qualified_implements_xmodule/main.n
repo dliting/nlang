@@ -6,8 +6,8 @@ import lib;
 //must hold against the substituted signatures (first(): int,
 //second(): string). Exit 4.
 class Impl implements lib.Pair<int, string> {
-    public int first() { return 4; }
-    public string second() { return "x"; }
+    public override int first() { return 4; }
+    public override string second() { return "x"; }
 }
 int main() {
     Impl i = Impl();

@@ -30,6 +30,6 @@ int main() {
     cli.close();
     acc.close();
     if (bad != 0) { return bad; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

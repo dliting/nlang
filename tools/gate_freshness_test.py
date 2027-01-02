@@ -25,14 +25,24 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gate_freshness  # noqa: E402
+import gate_freshness_interpreter  # noqa: E402
 from gate_freshness_native_test import (  # noqa: E402
     test_compiler_edit_alone_keeps_native_dlls_fresh,
+    test_dll_name_without_the_module_prefix_keeps_the_class_bound,
     test_header_reached_through_a_relative_include_stales_the_dll,
+    test_native_dll_without_a_module_falls_back_to_the_class_bound,
+    test_orphan_module_dll_falls_back_to_the_class_bound,
+    test_project_input_outside_src_native_ages_the_dll,
+    test_project_reference_closure_ages_the_dll,
     test_real_native_inputs_follow_the_include_lines,
     test_real_native_units_have_no_unresolved_project_include,
     test_repo_without_native_units_is_a_usage_error,
     test_same_dir_native_header_stales_the_dll,
+    test_generated_project_decides_which_module_sources_are_inputs,
+    test_shared_native_header_stales_every_module,
+    test_sibling_native_module_edit_keeps_other_modules_fresh,
     test_stale_native_dll_is_flagged,
+    test_unbuilt_native_module_keeps_sibling_dlls_fresh,
     test_unreached_public_header_edit_keeps_native_dlls_fresh)
 from gate_freshness_package_test import (  # noqa: E402
     test_deep_submodule_copy_keeps_its_relative_path,
@@ -45,6 +55,12 @@ from gate_freshness_package_test import (  # noqa: E402
     test_submodule_stdlib_copy_keeps_its_relative_path,
     test_submodule_stdlib_edit_stales_the_packages,
     test_two_levels_deep_submodule_matches_the_stdlib_sweep)
+from gate_freshness_interpreter_test import (  # noqa: E402
+    test_cached_interpreter_below_the_floor_is_flagged,
+    test_cached_interpreter_at_the_floor_passes,
+    test_unrunnable_cached_interpreter_is_flagged,
+    test_tree_without_a_cached_interpreter_spells_no_finding,
+    test_cache_noise_entries_leave_the_filepath_entry_alone)
 from gate_freshness_testutil import (  # noqa: E402
     REPO_INPUTS, check, expect_usage_error, make_repo, make_tree,
     run_check, set_mtime, write)
@@ -149,6 +165,7 @@ def test_stdlib_edit_alone_keeps_tools_fresh():
         check([f for f in findings
                if "ncc.exe" in f or "nlang_io.dll" in f] == [],
               "a stdlib edit must not stale the tools: %r" % findings)
+
 
 
 def test_version_header_newer_than_artifact_is_flagged():
@@ -353,6 +370,15 @@ TESTS = [
     test_unreached_public_header_edit_keeps_native_dlls_fresh,
     test_header_reached_through_a_relative_include_stales_the_dll,
     test_same_dir_native_header_stales_the_dll,
+    test_generated_project_decides_which_module_sources_are_inputs,
+    test_sibling_native_module_edit_keeps_other_modules_fresh,
+    test_unbuilt_native_module_keeps_sibling_dlls_fresh,
+    test_shared_native_header_stales_every_module,
+    test_native_dll_without_a_module_falls_back_to_the_class_bound,
+    test_orphan_module_dll_falls_back_to_the_class_bound,
+    test_dll_name_without_the_module_prefix_keeps_the_class_bound,
+    test_project_reference_closure_ages_the_dll,
+    test_project_input_outside_src_native_ages_the_dll,
     test_real_native_inputs_follow_the_include_lines,
     test_real_native_units_have_no_unresolved_project_include,
     test_missing_stdlib_copy_is_flagged,
@@ -381,6 +407,11 @@ TESTS = [
     test_deployed_qt_helper_is_not_judged_against_repo_sources,
     test_stale_product_nide_is_still_flagged,
     test_vanished_artifact_is_a_clean_error,
+    test_cached_interpreter_below_the_floor_is_flagged,
+    test_cached_interpreter_at_the_floor_passes,
+    test_unrunnable_cached_interpreter_is_flagged,
+    test_tree_without_a_cached_interpreter_spells_no_finding,
+    test_cache_noise_entries_leave_the_filepath_entry_alone,
 ]
 
 

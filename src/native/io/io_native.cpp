@@ -205,16 +205,16 @@ void IoFromBytes(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 
 } // namespace
 
-// Module entry point. Registration channel per function: print/write/
-// eprint only forward already-built strings through the host callbacks
+// Module entry point. Registration channel per function: printLine/
+// write/eprintLine only forward already-built strings through the host callbacks
 // (non-blocking, run under the VM's lock); every input and file function
 // may wait unbounded on the outside world (stdin, disk) and registers
 // through the blocking channel — the VM parks the calling context and
 // releases its lock around those calls.
 NLANG_DEFINE_NATIVE_INIT {
-    reg(registry, "io", "print",      &IoPrint);
+    reg(registry, "io", "printLine", &IoPrint);
     reg(registry, "io", "write",      &IoWrite);
-    reg(registry, "io", "eprint",     &IoEprint);
+    reg(registry, "io", "eprintLine", &IoEprint);
     regBlocking(registry, "io", "readLine",   &IoReadLine);
     regBlocking(registry, "io", "hasInput",   &IoHasInput);
     regBlocking(registry, "io", "readToken",  &IoReadToken);

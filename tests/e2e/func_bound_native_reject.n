@@ -13,7 +13,7 @@ class B {
 }
 
 class D : B {
-    public native int natV();
+    public override native int natV();
 }
 
 void foobar(func<int> f) { }

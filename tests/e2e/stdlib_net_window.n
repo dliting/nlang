@@ -166,7 +166,7 @@ int main() {
     cli7.close();
     srv.close(); srv2.close(); srv4.close(); srv5.close(); srv7.close();
     lst.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 

@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from nlang_docs import cli  # noqa: E402
+from _site_env import needs_site_env  # noqa: E402
 
 
 def _write_mini_project(tmp_path: Path):
@@ -39,6 +40,7 @@ def _run_build(tmp_path: Path):
                      "--site-dir", str(tmp_path / "site")])
 
 
+@needs_site_env
 def test_build_embeds_version_in_footer(tmp_path):
     _write_mini_project(tmp_path)
     (tmp_path / "VERSION").write_text("0.1.0\n", encoding="utf-8")
@@ -48,6 +50,7 @@ def test_build_embeds_version_in_footer(tmp_path):
     assert "NLang v0.1.0" in html
 
 
+@needs_site_env
 def test_bare_build_falls_back_to_dev_label(tmp_path):
     #No VERSION file: the env stays unset and mkdocs uses the default.
     _write_mini_project(tmp_path)

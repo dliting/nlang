@@ -8,10 +8,10 @@ interface ICountable {
 
 class Bag implements IPrintable, ICountable {
     public int items;
-    public int print() {
+    public override int print() {
         return 100;
     }
-    public int count() {
+    public override int count() {
         return this.items;
     }
 }

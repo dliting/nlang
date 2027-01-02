@@ -3,7 +3,7 @@
 //(parity pin — the no-AST-callee path dispatched the same way before
 //the builtin-decls migration made the chain real).
 class P {
-    string toString() { return "P!"; }
+    override string toString() { return "P!"; }
 }
 int main() {
     P p = P();

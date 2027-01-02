@@ -1,4 +1,4 @@
-// Out-of-range gather index: uncaught Exception, exit 1 by design.
+// Out-of-range gather index: uncaught Exception, exit 101 by design.
 import tensor;
 import tensor.kernel;
 

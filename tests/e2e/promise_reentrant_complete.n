@@ -8,7 +8,7 @@ import io;
 class Reentrant {
     public Promise<int> p;
     public bool ok;
-    public string toString() {
+    public override string toString() {
         ok = p.complete(7);
         return "re";
     }

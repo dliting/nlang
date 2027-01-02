@@ -192,6 +192,16 @@ bool VmBackend::EmitCastToStringOp(SnCastExpr& cast, NodeKind srcKind,
             EmitCastArrayToString(emitter, resultOffset);
             return true;
         }
+        //A struct value renders through the same kind-immediate opcode:
+        //RTK_Struct tells the VM to walk the record via RenderStructValue.
+        if (srcKind == NK_StructDecl) {
+            EmitPResultRefresh(emitter, resultOffset);
+            emitter.Emit(OpCode::OP_Prim_to_str);
+            emitter.EmitByte(RTK_Struct);
+            emitter.Emit(OpCode::OP_Assign);
+            emitter.EmitUint16(resultOffset);
+            return true;
+        }
     }
     return false;
 }
@@ -385,6 +395,32 @@ bool VmBackend::EmitAsCastKindOp(SnAsExpr& asExpr, TypeCastKind kind,
     return false;
 }
 
+//v0.14.31: a value-typed operand's `is` verdict is fully known here —
+//value types are final, so the answer is exact type identity. Reference
+//operands stay dynamic (a subclass or a second interface can make an
+//unrelated-looking pairing true). Returns false when the operand needs
+//the runtime opcode.
+static bool StaticIsVerdict(SnField* pSrc, SnField* pTgt, bool& verdict) {
+    const NodeKind srcKind = pSrc->Kind();
+    if (srcKind == NK_ClassDecl || srcKind == NK_InterfaceDecl
+        || srcKind == NK_ArrayTypeToken)
+        return false;
+    const NodeKind tgtKind = pTgt->Kind();
+    if (tgtKind == NK_ClassDecl || tgtKind == NK_InterfaceDecl
+        || tgtKind == NK_ArrayTypeToken) {
+        verdict = false;
+        return true;
+    }
+    if (srcKind == NK_String || tgtKind == NK_String ||
+        srcKind == NK_StructDecl || tgtKind == NK_StructDecl ||
+        srcKind == NK_EnumDecl || tgtKind == NK_EnumDecl) {
+        verdict = srcKind == tgtKind && (srcKind == NK_String || pSrc == pTgt);
+        return true;
+    }
+    verdict = srcKind == tgtKind;
+    return true;
+}
+
 //Phase 8e-1.5: `expr as T` runtime-checked cast. Valid kinds:
 //TCK_Same (no-op; v0.12.7 adds the array rank boundary), TCK_Box,
 //TCK_Unbox, TCK_Downcast (ancestor→subclass), TCK_Explicit, TCK_Auto for
@@ -394,6 +430,26 @@ void VmBackend::Access(SnAsExpr& expr) {
     BytecodeEmitter& emitter = *m_pCurrEmitter;
     uint16_t resultOffset = m_resultOffset;
     auto& asExpr = static_cast<SnAsExpr&>(expr);
+    if (asExpr.IsTypeTest()) {
+        bool verdict = false;
+        if (StaticIsVerdict(asExpr.Operand()->EvalDataType(),
+                asExpr.ResolvedTarget(), verdict)) {
+            emitter.Emit(OpCode::OP_ConstInt32);
+            emitter.EmitInt32(verdict ? 1 : 0);
+        } else {
+            //Evaluate the handle, then let the VM run the same predicate
+            //an as-cast runs against the target descriptor.
+            EmitExpression(*asExpr.Operand(), emitter, resultOffset);
+            EmitPResultRefresh(emitter, resultOffset);
+            const TypeDesc target = BuildTypeDesc(asExpr.ResolvedTarget(),
+                LeafSlotResolvers());
+            emitter.Emit(OpCode::OP_IsType);
+            emitter.EmitUint16(TypeDescConstantIndexFor(target));
+        }
+        emitter.Emit(OpCode::OP_Assign);
+        emitter.EmitUint16(resultOffset);
+        return;
+    }
     //Evaluate operand to resultOffset (heap idx for ref types).
     EmitExpression(*asExpr.Operand(), emitter, resultOffset);
     if (EmitAsTypeParamTarget(asExpr, emitter, resultOffset))

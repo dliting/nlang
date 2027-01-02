@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -76,12 +77,15 @@ void TestLoadAndCall(const std::string& fixtureDir) {
 
     std::map<std::string, NativeFn> fns;
     std::map<std::string, bool> blocking;
+    //The fixture modules' init functions never touch the host argument,
+    //so nullptr stands in for the executor's host here.
     loader.EnsureLoaded("sample",
         [&](const std::string& ns, const std::string& name, NativeFn fn,
             bool isBlocking) {
             fns[ns + "." + name] = fn;
             blocking[ns + "." + name] = isBlocking;
-        });
+        },
+        nullptr);
 
     CHECK(fns.size() == 4, "sample module registers 4 functions");
     CHECK(fns.count("sample.add") && fns.count("sample.doubleFloat")
@@ -141,12 +145,14 @@ void TestIdempotent(const std::string& fixtureDir) {
     loader.EnsureLoaded("sample",
         [&](const std::string&, const std::string&, NativeFn, bool) {
             ++firstCount;
-        });
+        },
+        nullptr);
     int secondCount = 0;
     loader.EnsureLoaded("sample",
         [&](const std::string&, const std::string&, NativeFn, bool) {
             ++secondCount;
-        });
+        },
+        nullptr);
     CHECK(firstCount == 4, "first init registers 4");
     CHECK(secondCount == 0, "second EnsureLoaded does not re-init");
 }
@@ -159,7 +165,8 @@ void TestNotFound() {
     std::string message;
     try {
         loader.EnsureLoaded("ghost",
-            [](const std::string&, const std::string&, NativeFn, bool) {});
+            [](const std::string&, const std::string&, NativeFn, bool) {},
+            nullptr);
     } catch (const std::runtime_error& e) {
         threw = true;
         message = e.what();
@@ -180,7 +187,8 @@ void TestBadAbi(const std::string& fixtureDir) {
         loader.EnsureLoaded("badabi",
             [&](const std::string&, const std::string&, NativeFn, bool) {
                 ++registrations;
-            });
+            },
+            nullptr);
     } catch (const std::runtime_error& e) {
         threw = true;
         message = e.what();
@@ -210,7 +218,8 @@ void TestMissingAbiProbe(const std::string& fixtureDir) {
         loader.EnsureLoaded("noprobe",
             [&](const std::string&, const std::string&, NativeFn, bool) {
                 ++registrations;
-            });
+            },
+            nullptr);
     } catch (const std::runtime_error& e) {
         threw = true;
         message = e.what();
@@ -235,7 +244,8 @@ void TestInitReturnInformational(const std::string& fixtureDir) {
         loader.EnsureLoaded("badreturn",
             [&](const std::string&, const std::string&, NativeFn, bool) {
                 ++registrations;
-            });
+            },
+            nullptr);
     } catch (const std::runtime_error&) {
         threw = true;
     }
@@ -251,7 +261,8 @@ void TestNoEntry(const std::string& fixtureDir) {
     std::string message;
     try {
         loader.EnsureLoaded("noentry",
-            [](const std::string&, const std::string&, NativeFn, bool) {});
+            [](const std::string&, const std::string&, NativeFn, bool) {},
+            nullptr);
     } catch (const std::runtime_error& e) {
         threw = true;
         message = e.what();
@@ -286,8 +297,14 @@ void TestExplicitDirsWinOverFallback() {
     std::error_code ec;
     fs::remove_all(decoyDir, ec);
     fs::create_directories(decoyDir, ec);
-    fs::copy_file(fs::path(FIXTURE_DIR) / "nlang_badabi.dll",
-                  decoyDir / "nlang_io.dll",
+#if defined(_WIN32)
+    const fs::path badAbi = fs::path(FIXTURE_DIR) / "nlang_badabi.dll";
+    const fs::path ioDecoy = "nlang_io.dll";
+#else
+    const fs::path badAbi = fs::path(FIXTURE_DIR) / "libnlang_badabi.so";
+    const fs::path ioDecoy = "libnlang_io.so";
+#endif
+    fs::copy_file(badAbi, decoyDir / ioDecoy,
                   fs::copy_options::overwrite_existing, ec);
     CHECK(!ec, "decoy copy must succeed");
 
@@ -297,7 +314,8 @@ void TestExplicitDirsWinOverFallback() {
     std::string message;
     try {
         loader.EnsureLoaded("io",
-            [](const std::string&, const std::string&, NativeFn, bool) {});
+            [](const std::string&, const std::string&, NativeFn, bool) {},
+            nullptr);
     } catch (const std::runtime_error& e) {
         threw = true;
         message = e.what();
@@ -307,6 +325,54 @@ void TestExplicitDirsWinOverFallback() {
           "the decoy is detectable through its ABI mismatch");
 
     fs::remove_all(decoyDir, ec);
+}
+
+//Package-cache precedence (v0.16.31): the extraction cache holds the
+//closure loader's fingerprint-verified copies, so a same-named loose
+//file on the library search path — even the working directory a ctest
+//run happens to sit in (the pkg_artifact_imports corpus pins exactly
+//this on Linux, where the single-config build drops the probe .so
+//right into the CWD) — must never answer first. Pinned dirs are
+//scanned before every regular search dir; pure file-lookup probe, no
+//real module needed.
+void TestPinnedCacheDirsWinOverSearchDirs() {
+    namespace fs = std::filesystem;
+    const fs::path looseDir =
+        nlang::test::ScratchDir("nlang_loader_pinned_loose");
+    const fs::path pinnedDir =
+        nlang::test::ScratchDir("nlang_loader_pinned_cache");
+    std::error_code ec;
+    fs::remove_all(looseDir, ec);
+    fs::remove_all(pinnedDir, ec);
+    fs::create_directories(looseDir, ec);
+    fs::create_directories(pinnedDir, ec);
+    CHECK(!ec, "scratch dirs must create");
+#if defined(_WIN32)
+    const char* moduleName = "nlang_zzpinned.dll";
+#else
+    const char* moduleName = "libnlang_zzpinned.so";
+#endif
+    const fs::path fileName(moduleName);
+    { std::ofstream loose(looseDir / fileName); loose << "loose"; }
+    { std::ofstream pinned(pinnedDir / fileName); pinned << "pinned"; }
+
+    //Pinned outranks the regular search dirs, whatever their order.
+    NativeLibraryLoader loader;
+    loader.AddSearchDir(looseDir.string());
+    loader.AddPinnedSearchDir(pinnedDir.string());
+    const std::string found = loader.LocateModuleFile("zzpinned");
+    CHECK(found == (pinnedDir / fileName).string(),
+          "the pinned (package-cache) dir must win the lookup");
+
+    //A namespace only the regular dir carries is still found there.
+    NativeLibraryLoader plainLoader;
+    plainLoader.AddSearchDir(looseDir.string());
+    const std::string looseOnly = plainLoader.LocateModuleFile("zzpinned");
+    CHECK(looseOnly == (looseDir / fileName).string(),
+          "a regular dir without a pinned rival still resolves");
+
+    fs::remove_all(looseDir, ec);
+    fs::remove_all(pinnedDir, ec);
 }
 
 int main() {
@@ -341,6 +407,12 @@ int main() {
     try { TestExplicitDirsWinOverFallback(); }
     catch (const std::exception& e) {
         std::fprintf(stderr, "UNCAUGHT in ExplicitDirsWinOverFallback: %s\n",
+                     e.what());
+        ++g_fail;
+    }
+    try { TestPinnedCacheDirsWinOverSearchDirs(); }
+    catch (const std::exception& e) {
+        std::fprintf(stderr, "UNCAUGHT in PinnedCacheDirsWinOverSearchDirs: %s\n",
                      e.what());
         ++g_fail;
     }

@@ -3,6 +3,6 @@
 import io;
 
 int main() {
-    io.print(null);
+    io.printLine(null);
     return 0;
 }

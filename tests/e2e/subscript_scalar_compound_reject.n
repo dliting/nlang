@@ -1,0 +1,7 @@
+// A compound store through a scalar subscript is rejected by the
+// l-value read gate.
+int main() {
+    int x = 1;
+    x[0] += 5;
+    return x;
+}

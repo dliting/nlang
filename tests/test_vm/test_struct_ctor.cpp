@@ -103,9 +103,9 @@ static int runSource(const std::string& tag, const std::string& source)
     }
 }
 
-void test_struct_ctor_direct_init()
+void test_struct_ctor_assign_init()
 {
-    TEST(struct_ctor_direct_init);
+    TEST(struct_ctor_assign_init);
     const int rc = runSource("direct_init",
         "struct Point {\n"
         "    int x;\n"
@@ -113,11 +113,11 @@ void test_struct_ctor_direct_init()
         "    public Point(int a, int b) { x = a; y = b; }\n"
         "}\n"
         "int main() {\n"
-        "    Point p(2, 3);\n"
+        "    Point p = Point(2, 3);\n"
         "    if (p.x != 2 || p.y != 3) return 1;\n"
         "    return 0;\n"
         "}\n");
-    CHECK(rc == 0, "direct-init `Point p(2, 3);` must run the ctor");
+    CHECK(rc == 0, "assignment init `Point p = Point(2, 3);` must run the ctor");
     PASS();
 }
 
@@ -149,9 +149,9 @@ void test_struct_ctor_default_args()
         "    public Point(int a, int b = 7) { x = a; y = b; }\n"
         "}\n"
         "int main() {\n"
-        "    Point p(2);\n"
+        "    Point p = Point(2);\n"
         "    if (p.x != 2 || p.y != 7) return 1;\n"
-        "    Point q(2, 3);\n"
+        "    Point q = Point(2, 3);\n"
         "    if (q.y != 3) return 2;\n"
         "    return 0;\n"
         "}\n");
@@ -198,7 +198,7 @@ int main()
     std::cerr << "=== NLang Struct Constructor Unit Tests ===\n\n";
 
     try {
-        test_struct_ctor_direct_init();
+        test_struct_ctor_assign_init();
         test_struct_ctor_invoke_assign();
         test_struct_ctor_default_args();
         test_struct_ctor_empty_ctor_not_run_on_decl();

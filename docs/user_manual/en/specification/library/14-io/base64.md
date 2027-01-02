@@ -12,7 +12,7 @@ import io;
 
 int main() {
     byte[] data = io.toBytes("hello");
-    io.print(io.base64Encode(data));
+    io.printLine(io.base64Encode(data));
     return 0;
 }
 ```

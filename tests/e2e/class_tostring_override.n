@@ -1,7 +1,7 @@
 class P {
 	public int x;
 	public int y;
-	string toString() { return "P(" + this.x + "," + this.y + ")"; }
+	override string toString() { return "P(" + this.x + "," + this.y + ")"; }
 }
 int main() {
 	//Phase 8e-9b: user-defined override of toString() is dispatched via

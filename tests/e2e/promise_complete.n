@@ -19,7 +19,7 @@ int main() {
     c.p = p;
     Thread t = thread.spawn(c.fire);
     int v = f.get();
-    io.print(v);          // expect: 42
+    io.printLine(v);          // expect: 42
     thread.join(t);
     return 0;
 }

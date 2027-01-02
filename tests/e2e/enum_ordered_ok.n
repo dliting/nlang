@@ -1,0 +1,11 @@
+// Ordered comparison and enum-method arithmetic stay legal: a method's
+// `this` is the underlying int32 (spec 4.6.2), not an enum operand.
+enum Color {
+    Red = 1, Green = 2;
+    public int weight(int base) { return this * base; }
+}
+int main() {
+    if (!(Color.Red < Color.Green)) return 1;
+    if (Color.Green.weight(3) != 6) return 2;
+    return 0;
+}

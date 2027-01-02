@@ -10,8 +10,8 @@ interface Pair<A, B> {
 class Holder<T, U> implements Pair<T, U> {
     public T a;
     public U b;
-    public T first() { return a; }
-    public U second() { return b; }
+    public override T first() { return a; }
+    public override U second() { return b; }
 }
 
 int main() {

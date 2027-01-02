@@ -23,6 +23,6 @@ int main() {
         string junk = "garbage-" + i;
         i = i + 1;
     }
-    io.print(f.get());
+    io.printLine(f.get());
     return 0;
 }

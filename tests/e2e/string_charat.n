@@ -17,6 +17,6 @@ int main() {
     if (d != 1.5) { return 5; }
     bool b = "true".toBool();
     if (!b) { return 6; }
-    io.print(s.charCount());
+    io.printLine(s.charCount());
     return 0;
 }

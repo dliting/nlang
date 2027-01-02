@@ -53,13 +53,26 @@ SnFieldExpr *ExprResolveAccessor::FindAliasTarget(const ISourceLocation *pLoc,
 //unresolved (the pending diagnostic is the caller's cue to stop).
 bool ExprResolveAccessor::ResolveArrayBase(SnSubscriptExpr &sn)
 {
-	if (sn.Array()->Kind() == NK_IdentifierExpr)
+	//v0.14.22: the slice-store lowering adopts the store statement's
+	//ALREADY-resolved base into the fresh subscript it builds over the
+	//view (the detach-and-adopt shape; the index loop in
+	//Access(SnSubscriptExpr) carries the same guard). Resolution is
+	//context-free, so a resolved base is kept as-is — re-entering it
+	//trips the per-kind entry asserts (a member or invoke base crashed
+	//the compiler; identifiers merely survived on their idempotent
+	//acceptor). The alias splice probe stays behind the guard: it
+	//targets names the value channel cannot resolve, so a resolved
+	//base is exactly the use the probe would misread.
+	if (!sn.Array()->IsResolved())
 	{
-		TrySpliceAliasType(static_cast<SnIdentifierExpr &>(*sn.Array()));
-		//The splice replaced the base in place; the Accept below
-		//resolves the spliced type through the re-fetched reference.
+		if (sn.Array()->Kind() == NK_IdentifierExpr)
+		{
+			TrySpliceAliasType(static_cast<SnIdentifierExpr &>(*sn.Array()));
+			//The splice replaced the base in place; the Accept below
+			//resolves the spliced type through the re-fetched reference.
+		}
+		sn.Array()->Accept(*m_pVisitor);
 	}
-	sn.Array()->Accept(*m_pVisitor);
 	return sn.Array()->IsResolved();
 }
 

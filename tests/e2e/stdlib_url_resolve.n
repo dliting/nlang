@@ -75,6 +75,6 @@ int main() {
     // authority through the RFC 3986 5.3 reassembly (Go resolveReference:
     // base "http://a/b" + "//:80" = "http://:80").
     if (b.resolve("//:80").toString() != "http://:80") { return 48; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -62,7 +62,7 @@ int main()
         return 1;
     }
     Set<int> s = Set<int>();
-    if (!s.add(5) || s.add(5) || !s.contains(5) || s.count() != 1)
+    if (!s.add(5) || s.add(5) || !s.contains(5) || s.length() != 1)
     {
         return 2;
     }

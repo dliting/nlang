@@ -206,11 +206,8 @@ void PingSubmitWork(NativeHost* h, NetExecState* st, int32_t jobId,
 //One park attempt for the job waiters: true = return now (unwound or
 //cancelled), false = retry the loop.
 static bool NetJobParkOnce(NativeHost* h, int readFd, long long deadline) {
-    const long long parkBy = (deadline > 0) ? deadline
-        : h->nowMs(h) + kJobParkSliceMs;
-    const int parked = h->parkForIo(h, readFd, NLANG_EV_READ,
-                                    parkBy, true);
-    return parked != 1;
+    const long long parkBy = NetJobParkDeadline(deadline, h->nowMs(h));
+    return h->parkForIo(h, readFd, NLANG_EV_READ, parkBy, true) != 1;
 }
 void NetPing(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
     NetExecState* st = NetState(h);
@@ -225,10 +222,14 @@ void NetPing(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
             submit = false;
             PingSubmitWork(h, st, jobId, host, deadline);
         }
-        NetDrainPipe(readFd);
+        const bool wokeByBytes = NetDrainPipe(readFd) > 0;
         std::lock_guard<std::mutex> g(st->m_mutex);
         const NetJobRecord* rec = st->m_jobs.Lookup(jobId);
         if (rec && rec->done) {
+            //v0.16.28 item B: no ack byte this round and the park ran
+            //to the deadline — a lost wake (race losers don't count).
+            if (PingWakeWasMissed(wokeByBytes, deadline, h->nowMs(h)))
+                ++st->m_pingWakeOverruns;
             if (IcmpShouldResubmit(rec->err, deadline, h->nowMs(h))) {
                 PingResubmit(st, &jobId, self, &submit);
                 continue;
@@ -250,13 +251,23 @@ void NetPing(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
         //the ack byte is only a hint and a co-waiter's drain can eat
         //it, so separate sections could park this waiter past a
         //record that was already done (R9 lost-wakeup closure, the
-        //NetTcpResolveWait shape). An unlimited deadline parks in
-        //bounded slices (external review M9): a lost ack byte or a
-        //dead poller thread delays the wake by one slice, never
-        //forever.
+        //NetTcpResolveWait shape). The park is slice-capped either way
+        //(M9, NetJobParkDeadline).
         if (NetJobParkOnce(h, readFd, deadline))
-            return;
+            return;   //unwound or cancelled; re-entry adopts the job
     }
+}
+
+//_pingWakeOverruns(): the ping wait-loop's missed-wake count
+//(v0.16.28 item B) — 0 on a healthy run; >0 when some waiter slept to
+//its deadline past a record the worker had already filled. A
+//deadline-free ping (deadline<=0) has no anchor and counts every
+//empty re-entry (PingWakeWasMissed, net_jobs.cpp). The stress corpus
+//asserts it stays 0.
+void NetPingWakeOverruns(NativeHost* h, uint8_t* ret, const uint8_t*, int) {
+    NetExecState* st = NetState(h);
+    std::lock_guard<std::mutex> g(st->m_mutex);
+    ReturnInt(ret, st->m_pingWakeOverruns);
 }
 
 //--- raw IcmpSocket ----------------------------------------------------------
@@ -417,6 +428,8 @@ void NetIcmpClose(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 void NetRegisterIcmpNatives(void* registry, [[maybe_unused]] RegisterNativeFn reg,
     RegisterNativeBlockingFn regBlocking) {
     regBlocking(registry, "net", "_ping", &NetPing);
+    regBlocking(registry, "net", "_pingWakeOverruns",
+        &NetPingWakeOverruns);
     regBlocking(registry, "net", "_icmpBind", &NetIcmpBind);
     regBlocking(registry, "net", "_icmpSendTo", &NetIcmpSendTo);
     regBlocking(registry, "net", "_icmpRecvFrom", &NetIcmpRecvFrom);

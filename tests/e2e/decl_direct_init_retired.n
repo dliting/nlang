@@ -1,0 +1,6 @@
+// Direct initialization is retired: use assignment initialization.
+class P { public int x; public P(int v){ x=v; } }
+int main() {
+    P p(1);
+    return p.x;
+}

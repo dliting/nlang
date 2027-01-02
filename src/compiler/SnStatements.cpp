@@ -39,15 +39,13 @@ SnParagraph::SnParagraph(UniquePtrList<SnStatement> upStmts,
 
 SnParagraph::~SnParagraph()
 {
-	//SnLocalVar descriptors are allocated via new in StatementResolver and
-	//stored as raw pointers in m_Locals. They are not AST children (not
-	//owned by the child list), so we must release them here.
-	for (auto &pair : m_Locals)
-	{
-		auto *pLocal = pair.second;
-		if (pLocal && pLocal->Kind() == NK_FormalParam)
-			delete pLocal;
-	}
+	//v0.16.27: nothing to release. Every SnLocalVar descriptor is owned
+	//by its declaring statement (LocalDecl::pNode, SnForeachStmt and
+	//SnCatchClause m_pVarLocal — all unique_ptr anchors); m_Locals only
+	//borrows the pointers for name lookup. The old NK_FormalParam sweep
+	//deleted whatever was still resident in the map and leaked every
+	//descriptor a swap window had already erased (the loop heads); anchor
+	//ownership frees both cases exactly once, with the statement.
 }
 
 std::string SnParagraph::ToString() const
@@ -226,6 +224,17 @@ SnLocalDeclStmt::SnLocalDeclStmt(SnFieldExpr *pType,
 	for (auto &decl : *m_upDecls)
 		if (decl.pArraySize)
 			AddChild(decl.pArraySize);
+}
+
+SnLocalDeclStmt::~SnLocalDeclStmt()
+{
+	//The ownership contract lives at the declaration (header): this
+	//sweep mirrors the resolver's delete-and-null for the discard paths.
+	for (auto &decl : *m_upDecls)
+	{
+		delete decl.pCtorArgs;
+		decl.pCtorArgs = nullptr;
+	}
 }
 
 std::string SnLocalDeclStmt::ToString() const
@@ -452,13 +461,13 @@ SnField *SnSubscriptAssignStmt::FindField(const std::string& sName) const
 
 SnSuperCallStmt::SnSuperCallStmt(const PtrList<SnExpression>& args,
 	const ISourceLocation &loc) :
-	Super_(s_Kind, loc), m_pArgs(new SnExpressionList(this)),
+	Super_(s_Kind, loc), m_upArgs(new SnExpressionList(this)),
 	m_pCtorFunction(nullptr)
 {
 	//push_back goes through Node::AddChild, so the statement owns the
 	//arguments and Args() stays a live view over them.
 	for (auto* pArg : args)
-		m_pArgs->push_back(pArg);
+		m_upArgs->push_back(pArg);
 }
 
 std::string SnSuperCallStmt::ToString() const

@@ -1,0 +1,8 @@
+// v0.16.30 review-fix pin: a member miss over a RESOLVED receiver stays
+// generic even when the miss spells a retired package function. The call
+// io.printLine("x") resolves; .nope() is a miss in the void result's own
+// (empty) vocabulary — the retirement tables never speak for it.
+int main() {
+    io.printLine("x").nope();
+    return 0;
+}

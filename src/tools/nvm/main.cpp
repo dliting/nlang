@@ -143,6 +143,23 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             gcStress = static_cast<size_t>(parsed);
+        } else if (a.rfind("--tensor-backend=", 0) == 0) {
+            //v0.14.x device line: the device selection rides the
+            //environment (the tensor module reads it at init) — written
+            //back here so the CLI overrides the inherited value (spec
+            //D3a; zero ABI, module-init visible).
+            std::string value = a.c_str() + 17;
+            if (value != "cpu" && value != "mirror" && value != "cuda"
+                && value != "auto") {
+                std::cerr << "nvm: invalid --tensor-backend value '"
+                          << value << "' (cpu|mirror|cuda|auto)\n";
+                return 2;
+            }
+#ifdef _WIN32
+            _putenv(("NLANG_TENSOR_BACKEND=" + value).c_str());
+#else
+            setenv("NLANG_TENSOR_BACKEND", value.c_str(), 1);
+#endif
         } else if (a.rfind("--carriers=", 0) == 0) {
             //Refuse bad values up front: a silently ignored knob could
             //green a carrier matrix for the wrong reason (same rationale
@@ -269,7 +286,7 @@ int main(int argc, char* argv[]) {
         const NcuLoader::Result loaded =
             NcuLoader::LoadClosure(argv[moduleArg], loaderOpts);
         for (const auto& cacheDir : loaded.nativeCacheDirs)
-            executor.AddNativeSearchDir(cacheDir);
+            executor.AddPinnedNativeSearchDir(cacheDir);
         module = NcuLinker::Link(loaded.units, loaded.entryKey);
         result = executor.Execute(module);
     } catch (const std::exception& e) {

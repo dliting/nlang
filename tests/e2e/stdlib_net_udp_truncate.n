@@ -28,6 +28,6 @@ int main() {
 
     rx.close();
     tx.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

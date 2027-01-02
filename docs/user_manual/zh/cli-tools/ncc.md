@@ -37,7 +37,7 @@ Error: 'examples/hello_project/hello_project.nproj' looks like a project file; u
 
 ## 产物与加载期链接
 
-NLang的产物**不含库代码**：每个参与编译的源文件产出一幅独立的**单元映像**，跨包符号（如`io.print`、`utils.helper.answer`）在映像里以**导入引用**记录。执行时，加载器沿库搜索路径发现全部依赖——`io.npkg`、`math.npkg`这样的标准库领域包、外部`.ncu`——与产物一起链接成唯一的运行期模块。nvm、`ncc run`与ncc的编译后立即执行走的都是同一条装载 + 链接路径，行为一致。
+NLang的产物**不含库代码**：每个参与编译的源文件产出一幅独立的**单元映像**，跨包符号（如`io.printLine`、`utils.helper.answer`）在映像里以**导入引用**记录。执行时，加载器沿库搜索路径发现全部依赖——`io.npkg`、`math.npkg`这样的标准库领域包、外部`.ncu`——与产物一起链接成唯一的运行期模块。nvm、`ncc run`与ncc的编译后立即执行走的都是同一条装载 + 链接路径，行为一致。
 
 - **`.ncu`（单元映像）**——单文件编译的产物，承载入口单元。运行它时，它import的外部模块必须仍在搜索路径上可定位（标准库随工具链分发，自动找到；第三方库须`-I`指路或设`NLANG_PATH`）。
 - **`.npkg`（包归档）**——项目编译的产物：项目里每个单元一个成员（成员名即模块路径），并带一条入口记录。库包使用同一容器但不带入口记录，其成员表就是编译期导入面。程序包可执行，不是编译期导入提供方。标准库的十三个包是：包含`thread`与`concurrent`的`concurrent.npkg`，以及以同名模块为主体的`io.npkg`、`math.npkg`、`fs.npkg`、`tensor.npkg`、`net.npkg`、`http.npkg`、`url.npkg`、`system.npkg`、`gzip.npkg`、`regex.npkg`、`json.npkg`与`web.npkg`——其中`http.npkg`另含子模块`http.client`，`web.npkg`另含§3.9.4列出的十一个子模块。
@@ -136,7 +136,11 @@ Runtime error: nloader failed:
 
 运行`ncc --verify --strict --policy checks.xml --format=json main.n`。样例输入按形参顺序排列，用空格分隔。省略expected表示应拒绝该输入。严格比较要求函数返回标量。从`ncc --verification-index main.n`复制完整的验证目标名，包括参数类型和参数名。例如，`Int32 identity(Int32 x)`和`Long identity(Long x)`分别选择两个重载。
 
+人工智能（AI，artificial intelligence）起草的策略目标可以带`pending="true"`属性，表示它的契约和样例还没有经过独立确认。严格模式遇到这类目标会给出一条`MissingProperty`检查项并阻断合并门，不会把它当作通过依据。非严格模式下该属性无效。取值只有`true`和`false`。
+
 JSON报告的`functions`按函数分组。每组包含签名`function`、结论`conclusion`和检查列表`checks`。有检查失败时结论为`defective`，否则有阻断项时为`incomplete`，其余为`passed`。遇到不支持的写法不再中止函数验证：该写法记为`Unsupported`，之后的义务记为`Unknown`；已经发现的失败仍使结论为`defective`。每条检查记录发起验证的`target`、被检查的`function`、稳定类别`category`、说明`message`和源码位置。同一个被调用函数可由不同目标触发检查。`totals`按状态统计检查次数，包含重复检查。整体验证结论见`gate`。
+
+调用带契约的函数时，验证按契约推理：`requires`在调用点检查，`ensures`在被调方没有函数体可走时沿路径假设。JSON报告的`trusted`数组逐调用点列出这类可信依赖，含调用方、被调方、位置与消费的条款原文，`trustedCount`给出总数，文本格式只在非空时列出`Trusted`行。带函数体但无契约的函数不进这个数组，其函数体会在调用处内联证明。标准库的math标量面与各容器的`length`面已带首批契约，打包后的模块（格式2.38）把这些契约随摘要携带给没有源文件的使用方。
 
 JSON中的gate表示整体能否通过，checks逐项列出验证目标、实际检查的函数、性质、位置、分支和候选值。整数值用十进制文本表示。MayWrap提示可能发生机器整数回绕。缺少目标、删除受保护性质、前提矛盾、未支持的操作、超时和工具错误都返回非零退出码。
 
@@ -159,6 +163,8 @@ ncc --verify --format=json main.n > checks.json
 验证器可检查稳定的一维整数数组读取中的空引用和下标越界。
 
 在调用`length()`和读取元素前使用短路条件。例如，`a != null && i >= 0 && i < a.length() && a[i] == 7`先判空再读取长度，检查下标后才读取元素。将`<`改成`<=`会放行非法下标`a.length()`。
+
+下标越界检查与运行时的下标域一致：负下标从末尾数起，合法范围是`-a.length()`到`a.length()-1`。因此`i >= -a.length() && i < a.length()`这样的卫语句同样能通过验证。
 
 对于`int[]`形参，报告用`array_nonnull`和`array_bounds`标识这两项检查。模型值包含`a.present`、`a.length`以及读取的元素值。普通模式支持在函数体内直接读取形参。数组写入、局部数组别名和可能改变内容的调用会阻断验证。
 
@@ -308,3 +314,17 @@ python tools/verification_acceptance.py --ncc path/to/ncc --nvm path/to/nvm --z3
 ```
 
 基准在固定样本上测量冷启动、无修改复用、改独立叶函数、改契约和替换工具，并单独检查严格验证。只有无修改命中率达到99%、单叶编辑耗时降幅达到90%、没有过期成功且严格验证通过时，`decision.preview_default`才为`on`；否则复用保持显式开启。环境无法测量子进程内存时，`peak_memory_kb`为`null`。
+
+## 信任边界
+
+验证结论可以信任到什么程度，由下面的边界决定。
+
+检查行（`checks`）里的每条结论都由本机运行的Z3求解器给出，验证不依赖任何云端服务，也不会把源码发送到别处。函数级结论与整体`gate`由这些检查行按固定规则归并，规则本身见[验证指南](../getting-started/verification-guide.md)。
+
+三类内容不参与证明，报告会逐条列明：
+
+- 标准库单元与没有函数体的声明（native、泛型、bodyless）作为可信依赖进入调用点，`trusted`列表按调用点列出了被消费的契约原文。导入模块的契约摘要带指纹校验，指纹不符或文件损坏时该调用按未知处理而不是沿用旧结论。
+- `--assume-nvm-boundaries`引入的调度与io模型是假设，不是证明；每条假设出现在`assumptions`列表里，运行时防护全部保留。
+- 验证器不认识的写法产生`Unknown`，行内`category`与`message`写明写法与位置，其后的义务不再硬判，整体结论是「未能检查完」（退出码2）。已知的表达力边界见[验证指南](../getting-started/verification-guide.md)。
+
+默认扫描对没有契约的函数同样给出结论；「未能检查完」既不是缺陷也不是通过。修改契约、样例或验证目标清单产生的任何规格差异，`--review`会整份列出，报告非空时退出码为1。

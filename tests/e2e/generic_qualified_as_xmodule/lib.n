@@ -9,8 +9,8 @@ public interface Pair<A, B> {
 public class Holder<T, U> implements Pair<T, U> {
     public T a;
     public U b;
-    public T first() { return a; }
-    public U second() { return b; }
+    public override T first() { return a; }
+    public override U second() { return b; }
 }
 
 public Holder<string, int> makeH(string s, int n) {

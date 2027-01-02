@@ -9,6 +9,20 @@ interp_plain 7
 interp_two_idents 7
 interp_ident_first 7
 interp_empty_error compile_error
-interp_invalid_ident compile_error
+interp_literal_expr 3
 interp_array_elem 7
 interp_undefined_var compile_error
+# v0.14.28: expressions inside ${...}.
+interp_member_expr 3
+interp_call_expr 3
+interp_arith_expr 1
+interp_generic_expr 1
+interp_char_expr 1
+interp_inner_string_expr 2
+interp_comment_expr 1
+interp_nested_expr 2
+interp_dollar_brace_literal 7
+
+# v0.15.0.f2: a backslash before the interpolation opener is not a
+# supported escape (a literal dollar is written with two dollars). The lexer names it.
+lex_interp_escape_reject compile_error is not a supported escape

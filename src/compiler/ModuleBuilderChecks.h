@@ -46,6 +46,12 @@ std::string FormatSignature(const std::string &name, const SnFunction &f);
 void CollectChainImplements(const SnClassDecl &cls,
 	std::vector<const SnInterfaceDecl*> &out);
 
+//v0.14.32: `override` validation for one class — mandatory on a
+//same-signature method over an inherited virtual/abstract or interface
+//method, illegal without such a target (definition in
+//ModuleBuilderOverrideContracts.cpp).
+void CheckOverrideModifiers(SnClassDecl &cls, BuildEnvironment &env);
+
 //v0.13.20 (spec D-6) — the signature-comparison primitives shared by
 //the two method-contract TUs (definitions in ModuleBuilderChecks.cpp).
 //TypeExprsIdentical: two type expressions are identical when their

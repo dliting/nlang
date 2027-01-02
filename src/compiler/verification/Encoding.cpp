@@ -3,6 +3,7 @@
     values but perform their own arithmetic without truncation.
 ---*/
 #include "Encoding.h"
+#include <unordered_map>
 #include <unordered_set>
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <climits>
@@ -83,6 +84,22 @@ string ExpressionText(const Operation& op, NodeKind type)
     default: throw Unsupported("unsupported operator");
     }
 }
+
+string TermValue(const ProofPlan& plan, const Term& term, bool boolean)
+{
+    const auto& expr = term.expression;
+    if (auto lit = std::get_if<Literal>(&expr))
+        return boolean ? (lit->decimal == "0" ? "false" : "true") : Numeral(lit->decimal);
+    if (auto cast = std::get_if<Conversion>(&expr)) {
+        if ((plan.terms.at(cast->operand).type == NK_Bool) != boolean)
+            throw Unsupported("conversion between bool and integer");
+        return Name(cast->operand);
+    }
+    if (auto select = std::get_if<If>(&expr))
+        return "(ite " + Name(select->condition) + " " + Name(select->thenTerm) +
+               " " + Name(select->elseTerm) + ")";
+    return ExpressionText(std::get<Operation>(expr), term.type);
+}
 } // namespace
 
 string InRange(NodeKind type, const string& value)
@@ -94,6 +111,7 @@ string InRange(NodeKind type, const string& value)
 bool Fits(NodeKind type, const string& decimal)
 {
     if (type == NK_Bool) return decimal == "true" || decimal == "false";
+    if (Opaque(type)) return true; //opaque ID — no machine bounds
     const auto bounds = Width(type);
     const bool negative = decimal.front() == '-';
     if (negative && bounds.negativeLimit.empty()) return false;
@@ -102,65 +120,103 @@ bool Fits(NodeKind type, const string& decimal)
     return magnitude.size() == limit.size() ? magnitude <= limit : magnitude.size() < limit.size();
 }
 
-static void EmitSymbol(const Term& term, const std::string& name,
-                       bool boolean, std::ostringstream& out) {
-    out << "(declare-const " << name << " "
-        << (boolean ? "Bool" : "Int") << ")\n";
-    if (!boolean) out << "(assert " << InRange(term.type, name) << ")\n";
-}
+namespace {
 
-static std::string ElementsName(TermId id,
-                                std::unordered_set<TermId>& declared,
-                                std::ostringstream& out) {
-    auto array = "elements" + Name(id);
-    if (declared.insert(id).second)
-        out << "(declare-fun " << array << " (Int) Int)\n";
-    return array;
-}
-
-Encoding Encode(const ProofPlan& plan)
+//Declare one SMT constant per term: a symbol becomes declare-const with a
+//machine-range assert (opaque IDs take none), a computed term becomes
+//define-fun of its value. The exact-name table fills in plan order.
+void DeclareTerms(const ProofPlan& plan, Encoding& result, std::ostream& out)
 {
-    Encoding result;
-    std::ostringstream out;
     for (const auto& term : plan.terms) {
         const auto name = Name(result.exact.size());
         const bool boolean = term.type == NK_Bool;
         const string sort = boolean ? "Bool" : "Int";
         const auto& expr = term.expression;
-        string value;
         if (std::holds_alternative<Symbol>(expr)) {
-            EmitSymbol(term, name, boolean, out);
+            out << "(declare-const " << name << " " << sort << ")\n";
+            //An opaque symbol (string, object reference) is an opaque ID —
+            //the Int sort carries it, but machine range would invent facts
+            //the language has none of.
+            if (!boolean && !Opaque(term.type))
+                out << "(assert " << InRange(term.type, name) << ")\n";
             result.exact.push_back(name);
             continue;
         }
-        if (auto lit = std::get_if<Literal>(&expr))
-            value = boolean ? (lit->decimal == "0" ? "false" : "true") : Numeral(lit->decimal);
-        else if (auto cast = std::get_if<Conversion>(&expr)) {
-            if ((plan.terms.at(cast->operand).type == NK_Bool) != boolean)
-                throw Unsupported("conversion between bool and integer");
-            value = Name(cast->operand);
-        } else if (auto select = std::get_if<Select>(&expr)) {
-            value = "(ite " + Name(select->condition) + " "
-                + Name(select->whenTrue) + " " + Name(select->whenFalse) + ")";
-        } else value = ExpressionText(std::get<Operation>(expr), term.type);
+        auto value = TermValue(plan, term, boolean);
         result.exact.push_back(value);
-        if (!boolean && term.domain == Domain::Machine) value = Wrap(term.type, value);
+        //Opaque IDs (strings, object references) take no machine range, no wrap.
+        if (!boolean && !Opaque(term.type) && term.domain == Domain::Machine)
+            value = Wrap(term.type, value);
         out << "(define-fun " << name << " () " << sort << " " << value << ")\n";
     }
+}
+
+//v0.16.34 sec1: a locally created array's first generation is the
+//fill value everywhere EXCEPT the literal's pinned indices, so the
+//pins fold into the creation define-fun as an ite chain — the same
+//shape a store encodes. A constant fill plus overriding asserts
+//would contradict itself (the define-fun fixes every index).
+void CreationBodies(const ProofPlan& plan, std::unordered_set<TermId>& declared,
+                    std::ostream& out)
+{
+    std::unordered_map<TermId, std::pair<TermId,
+        std::vector<std::pair<TermId, TermId>>>> creations;
+    for (const auto& fill : plan.fills) {
+        if (!creations.emplace(fill.generation,
+                std::make_pair(fill.value, std::vector<std::pair<TermId, TermId>>{})).second)
+            throw Unsupported("duplicate array generation");
+        declared.insert(fill.generation);
+    }
+    for (const auto& pin : plan.pins) {
+        const auto found = creations.find(pin.generation);
+        if (found == creations.end()) throw Unsupported("pin without a creation");
+        found->second.second.push_back({pin.index, pin.value});
+    }
+    for (const auto& [generation, creation] : creations) {
+        auto body = Name(creation.first);
+        for (auto pin = creation.second.rbegin(); pin != creation.second.rend(); ++pin)
+            body = "(ite (= i " + Name(pin->first) + ") " + Name(pin->second) + " " + body + ")";
+        out << "(define-fun elements" << Name(generation) << " ((i Int)) Int " << body << ")\n";
+    }
+}
+
+} // namespace
+
+Encoding Encode(const ProofPlan& plan)
+{
+    Encoding result;
+    std::ostringstream out;
+    DeclareTerms(plan, result, out);
+    //Stable reads of the same array and index have the same value.
     std::unordered_set<TermId> declared;
+    auto contents = [&](TermId id) {
+        auto array = "elements" + Name(id);
+        if (declared.insert(id).second)
+            out << "(declare-fun " << array << " (Int) Int)\n";
+        return array;
+    };
+    CreationBodies(plan, declared, out);
+    // Each store defines a fresh function on its path, leaving earlier versions intact.
     for (auto write : plan.writes) {
-        const auto before = ElementsName(write.before, declared, out);
+        const auto before = contents(write.before);
         if (!declared.insert(write.after).second) throw Unsupported("duplicate array version");
         out << "(define-fun elements" << Name(write.after) << " ((i Int)) Int (ite (= i "
             << Name(write.index) << ") " << Name(write.value) << " (" << before << " i)))\n";
     }
     for (auto read : plan.reads) {
-        const auto array = ElementsName(read.array, declared, out);
+        const auto array = contents(read.array);
         out << "(assert (= " << Name(read.value) << " (" << array << " "
             << Name(read.index) << ")))\n";
     }
     for (auto& clause : plan.preconditions)
         out << "(assert " << Name(clause.predicate) << ")\n";
+    //v0.16.34 sec1: distinct string contents denote distinct constants —
+    //the fact the VM's content comparison carries, asserted rather than
+    //proven.
+    for (std::size_t i = 0; i < plan.distinctLiterals.size(); ++i)
+        for (std::size_t j = i + 1; j < plan.distinctLiterals.size(); ++j)
+            out << "(assert (distinct " << Name(plan.distinctLiterals[i])
+                << " " << Name(plan.distinctLiterals[j]) << "))\n";
     result.preamble = out.str();
     return result;
 }

@@ -10,12 +10,12 @@ import json.parse;
 int checkRoundTrip(string doc) {
     string once = json.parse.parse(doc).serialize();
     if (once != doc) {
-        io.print("round trip got [" + once + "] want [" + doc + "]");
+        io.printLine("round trip got [" + once + "] want [" + doc + "]");
         return 1;
     }
     string twice = json.parse.parse(once).serialize();
     if (twice != once) {
-        io.print("second pass changed [" + twice + "]");
+        io.printLine("second pass changed [" + twice + "]");
         return 1;
     }
     return 0;

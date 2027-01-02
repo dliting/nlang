@@ -1,0 +1,11 @@
+//Gate precedence on the store side (the read twin's ladder): the
+//numeric-element-kind diagnostic answers before the import gate —
+//a string base is unsupported whatever the import says, and the
+//honest answer names the element kind, not the package (§4.10.5).
+string[] s = ["a", "b", "c"];
+
+int main() {
+    int[] idx = [1];
+    s[idx] = "z";
+    return 0;
+}

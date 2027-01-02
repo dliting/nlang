@@ -29,7 +29,7 @@ int main() {
         }
     } catch (Exception e) {
         acc = acc + 16;
-        io.print("face1 exc=" + acc.toString());
+        io.printLine("face1 exc=" + acc.toString());
     }
     // face 3: wrong-signature cast out of the Object slot
     Object of2 = f;
@@ -39,6 +39,6 @@ int main() {
     } catch (InvalidCastException e) {
         acc = acc + 64;
     }
-    if (acc == 71) { io.print("ok"); }
+    if (acc == 71) { io.printLine("ok"); }
     return acc;
 }

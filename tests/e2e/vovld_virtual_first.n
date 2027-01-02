@@ -1,5 +1,5 @@
-//0.9.7: virtual first + non-virtual overload — the family still shares
-//one name-keyed dispatch slot; luck is not a contract.
+//v0.14.32: a non-virtual same-name overload coexists with the
+//virtual slot; f(string) resolves statically.
 class A {
     public virtual int f(int x) { return 1; }
     public int f(string s) { return 2; }

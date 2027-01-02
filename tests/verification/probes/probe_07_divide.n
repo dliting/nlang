@@ -5,7 +5,7 @@ int quotient(int x, int y)
 }
 int main()
 {
-    io.print(quotient(-7, 2));
-    io.print(quotient(1, 0));
+    io.printLine(quotient(-7, 2));
+    io.printLine(quotient(1, 0));
     return 0;
 }

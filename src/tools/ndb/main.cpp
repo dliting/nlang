@@ -92,7 +92,7 @@ static CompiledModule LoadLinkedProgram(VmExecutor& executor,
     const NcuLoader::Result loaded =
         NcuLoader::LoadClosure(modulePath, loaderOpts);
     for (const auto& cacheDir : loaded.nativeCacheDirs)
-        executor.AddNativeSearchDir(cacheDir);
+        executor.AddPinnedNativeSearchDir(cacheDir);
     return NcuLinker::Link(loaded.units, loaded.entryKey);
 }
 

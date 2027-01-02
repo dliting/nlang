@@ -8,6 +8,6 @@ int main() {
     if (t.length() != 3) { return 2; }
     string u = "" + 'a';             // concat is the explicit bridge
     if (u != "a") { return 3; }
-    io.print(s);
+    io.printLine(s);
     return 0;
 }

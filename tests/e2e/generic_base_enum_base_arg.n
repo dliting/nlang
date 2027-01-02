@@ -20,6 +20,6 @@ class Tinted : Box<Color> {
 int main() {
     Tinted t = Tinted(Color.Green);
     if (t.value != Color.Green) { return 1; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

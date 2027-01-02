@@ -13,7 +13,7 @@ interface Pred<T> {
     public bool ping();
 }
 class A implements Pred<int> {
-    public bool ping() { return true; }
+    public override bool ping() { return true; }
 }
 class B : A implements Pred<string> {
 }
@@ -43,7 +43,7 @@ int main() {
         Pred<double> pd = b as Pred<double>;
         acc = acc + 64;            // hole if hit: no edge proves double
     } catch (InvalidCastException e) { acc = acc + 128; }
-    if (acc == 1 + 4 + 16 + 128) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 4 + 16 + 128) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

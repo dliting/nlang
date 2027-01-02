@@ -1,0 +1,14 @@
+//Value mismatch over the lowered fancy store: with the import in
+//place, a value type the scatter overloads do not cover fails at
+//the call match — the invoke's own diagnostic is the statement's
+//answer, and the store admission ladder stays silent (the ladder's
+//import rung must not re-fire once the registry answers non-empty,
+//or a supported shape gets blamed on a missing import).
+import tensor;
+
+int main() {
+    int[] a = [1, 2, 3];
+    int[] idx = [1];
+    a[idx] = "x";
+    return 0;
+}

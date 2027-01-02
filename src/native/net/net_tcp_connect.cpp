@@ -105,6 +105,16 @@ int NetConnectVerdict(NetExecState* st, int32_t handle, int self,
             st->m_slots.ReleaseWaiter(handle, NetDir::Write);
         return 1;
     }
+    //kNetInProgress is a negative sentinel: judge it BEFORE the v < 0
+    //failure branch. On Linux a loopback non-blocking connect can stay
+    //unwritable past the first park wake, and classifying the sentinel
+    //as an SO_ERROR failure read a stale errno (the connect's own
+    //EINPROGRESS) into the error store, so the retry the caller was
+    //owed surfaced as a platform-error throw instead. Windows only
+    //escaped because its loopback handshake completes before the first
+    //probe, so the not-ready path never ran there.
+    if (v == kNetInProgress)
+        return 0;   //writability probe says still connecting: park again
     if (v < 0) {   //SO_ERROR set: failed, close the half-open stream
         st->m_lastErrorText[self] = errText;
         st->m_lastErrorCode[self] = soError;   //refused/reset/etc. (I-5)
@@ -114,7 +124,7 @@ int NetConnectVerdict(NetExecState* st, int32_t handle, int self,
         st->m_slots.MarkClosed(handle);   //waiter-free now: closes + recycles
         return -1;
     }
-    return 0;   //writability probe says still connecting: park again
+    return 0;   //unreachable belt: kNetInProgress is handled above
 }
 
 //Drops the per-context stash and closes a failed or timed-out connect

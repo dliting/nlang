@@ -16,7 +16,7 @@ class Animal {
 
     public virtual int legs() { return 0; }
 
-    public string toString() { return name; }
+    public override string toString() { return name; }
 }
 
 class Dog : Animal {
@@ -24,12 +24,12 @@ class Dog : Animal {
         super("dog");               // 调用基类构造器
     }
 
-    public int legs() { return 4; } // 覆写
+    public override int legs() { return 4; } // 覆写
 }
 
 int main() {
     Animal a = Dog();           // 基类引用，虚分派
-    io.print(a + " has " + a.legs() + " legs");
+    io.printLine(a + " has " + a.legs() + " legs");
     if (a.legs() == 4)
         return 4;
     return 1;
@@ -56,7 +56,7 @@ class Registry {
 int main() {
     Registry.note();                   // 首次使用运行初始化器
     Registry.note();
-    io.print("counted " + Registry.count);
+    io.printLine("counted " + Registry.count);
     if (Registry.count == 2)
         return 2;
     return 1;
@@ -78,7 +78,7 @@ interface IShape {
 
 class Square implements IShape {
     public int side;
-    public int Area() { return this.side * this.side; }
+    public override int Area() { return this.side * this.side; }
 }
 
 int total(IShape s) {
@@ -89,7 +89,7 @@ int main() {
     Square sq = Square();
     sq.side = 4;                  // 通过具体类型设置
     IShape shape = sq;             // 向上转型为接口
-    io.print(total(shape));        // 16
+    io.printLine(total(shape));        // 16
     if (total(shape) == 16)
         return 16;
     return 1;

@@ -21,15 +21,23 @@ import net;
 int main() {
     try {
         int rtt = net.ping("127.0.0.1", 3000);
-        io.print("loopback rtt=" + rtt.toString() + "ms\n");
+        io.printLine("loopback rtt=" + rtt.toString() + "ms\n");
     } catch (TimeoutException e) {
-        io.print("no echo before the deadline\n");
+        io.printLine("no echo before the deadline\n");
     } catch (SocketException e) {
-        io.print("icmp unavailable: " + e.message + "\n");
+        io.printLine("icmp unavailable: " + e.message + "\n");
     }
     return 0;
 }
 ```
+
+## net.pingWakeOverruns
+
+| 成员 | 形态 | 语义 |
+|---|---|---|
+| `net.pingWakeOverruns()` | →`int` | ping等待环的丢唤醒计数——每个等待者的应答字节都到达时为`0`，某个等待者在记录已被工人填好之后仍睡满截止时刻则大于`0` |
+
+`net.ping`背后等待机制的诊断读数：带截止时刻的ping在健康运行下恒为`0`，观察ping面的程序由此能分辨真正的慢网络和睡过头的等待；无截止时刻的ping（`timeoutMs`为0）没有锚点，每次空排空再入都会计数——这一计数本就是粗粒度的，仅作诊断。
 
 ## IcmpSocket
 

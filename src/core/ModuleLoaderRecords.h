@@ -29,6 +29,13 @@ void ReadLineTable(std::istream& fs, uint32_t bytecodeSize,
 //Parse the struct descriptors section. Same failure contract.
 void ReadStructRecords(std::istream& fs, CompiledModule& mod);
 
+//v2.37 (0.16.31 design §3): parse one function's contract-summary
+//payload into out. Strictly bounded and fully consuming — any defect
+//(truncation, cap breach, row index past its clause, trailing bytes)
+//returns false and the caller degrades to present=false (unknown
+//call), never guesses. Defined in ModuleLoaderRecordsSummary.cpp.
+bool ParseSummaryPayload(ContractSummary& out, const std::string& payload);
+
 //Parse the class descriptors section. Same failure contract.
 void ReadClassRecords(std::istream& fs, CompiledModule& mod);
 

@@ -7,7 +7,7 @@ class Base {
 }
 
 class Derived : Base {
-    public int kind() { return 2; }
+    public override int kind() { return 2; }
 }
 
 int classify(Base b) { return b.kind(); }

@@ -44,6 +44,6 @@ int main() {
     Match mh = Regex("needle").match(hitHay);
     if (mh == null) { return bad + 1; }
     if (mh.start != 16000 || mh.end != 16006) { bad = bad + 1; }
-    io.print("redos shapes ok, bad=" + bad.toString() + "\n");
+    io.printLine("redos shapes ok, bad=" + bad.toString() + "\n");
     return bad;
 }

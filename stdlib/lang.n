@@ -107,11 +107,19 @@ class Object {
 class String {
     //The empty string as a named constant, content-equal to "".
     public static const string EMPTY = "";
+    @ensures(result >= 0)
     public native int length();
     public native int getHashCode();
     public native int equals(string other);
     public native string toString();
     public native string substring(int start);
+    //The two-argument face carries the clause interface (v0.16.34 sec4):
+    //the range requirement is checked at every call site, and the result
+    //length relation is assumed from it. The one-argument form is the
+    //staged lowering end := length, so its callers consume these clauses
+    //with end bound to the receiver's length.
+    @requires(start >= 0 && start <= end)
+    @ensures(result.length() == end - start)
     public native string substring(int start, int end);
     public native int indexOf(string sub);
     // Byte-offset search starting at 'from': a negative from counts as
@@ -136,6 +144,9 @@ class String {
     // other byte must match exactly.
     public native bool equalsIgnoreCase(string other);
     public native float toFloat();
+    //The byte index must name an existing byte; the verifier binds the
+    //receiver's length row to the same bound (v0.16.34 sec4).
+    @requires(byteIdx >= 0)
     public native char charAt(int byteIdx);
     public native int charCount();
     public native char toChar();
@@ -152,6 +163,7 @@ class String {
 //equals/getHashCode are identity semantics (Object-receiver dispatch).
 //Face holder only: not extendable, no Object base (spec D10).
 class Array<T> {
+    @ensures(result >= 0)
     public native int length();
     public native int rank();
     public native int[] shape();

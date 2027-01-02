@@ -285,30 +285,6 @@ bool ExprResolveAccessor::TryResolveQualifiedTypeValue(SnMemberExpr &snMember)
 	return BindQualifiedTypeMember(snMember, pType, memberName);
 }
 
-//The member arm of TryResolveQualifiedTypeValue (split at the 50-line
-//cap): gate + bind, or decline. The decline is NOT terminal — the
-//generic path re-walks the chain and can still resolve it through the
-//module-variable arms (`tm.Holder.A` with a module variable A compiles
-//today), so the type-member note never fires here: its sites are
-//terminal only (v0.13.25 B3 review High: an emission at this decline
-//broke previously-compiling code — the note's error level fails the
-//build).
-bool ExprResolveAccessor::BindQualifiedTypeMember(SnMemberExpr &snMember,
-	SnField *pType, const std::string &memberName)
-{
-	SnField *pMember = pType->FindField(memberName);
-	if (pMember == nullptr
-		|| !AccessAdmitted(m_Env.Registry(), *pMember, *m_pAccessor))
-		return false;
-
-	//Bind tip + member exactly like FinishResolvedMember does.
-	ResolveFieldExprAs(static_cast<SnFieldExpr &>(*snMember.Inner()),
-		pMember);
-	ResolveFieldExprAs(snMember, pMember);
-	FinishConsumedMember(snMember);
-	return true;
-}
-
 //v2.2: module-qualified free-function VALUE reference — `lib.seven`,
 //where the tip names a function of an imported module (the value form of
 //TryResolveModuleQualified's call form; signatures serialize since the
@@ -342,7 +318,7 @@ bool ExprResolveAccessor::TryResolveModuleFuncValue(SnMemberExpr &snMember)
 	std::string modulePath = JoinDots(segs);
 
 	//Candidates BEFORE the import gate: a chain whose middle segment is a
-	//function, not a module (io.print.nope), finds no functions here and
+	//function, not a module (io.printLine.nope), finds no functions here and
 	//declines — the package-value / generic paths keep it and report the
 	//real member diagnostic. Only a resolved function reference of a
 	//registered-but-unimported module reaches the import wording below.

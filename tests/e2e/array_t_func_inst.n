@@ -39,7 +39,7 @@ int main() {
         Object r4 = cf.asT(ogs);
         acc = acc + 64;            // binding channel, cross signature
     } catch (InvalidCastException e) { acc = acc + 128; }
-    if (acc == 1 + 8 + 16 + 128) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 8 + 16 + 128) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

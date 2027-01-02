@@ -4,7 +4,7 @@ interface IPrintable {
 
 class Foo implements IPrintable {
     public int value;
-    public int print() {
+    public override int print() {
         this.value = 42;
         return 0;
     }

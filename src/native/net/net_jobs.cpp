@@ -153,16 +153,41 @@ void ResolveWorker(void* arg) {
 
 }  //namespace
 
+//Declared in net_jobs.h: the slice-capped park deadline shared by the
+//resolve and the ping wait.
+long long NetJobParkDeadline(long long deadline, long long nowMs) {
+    const long long sliceEnd = nowMs + kJobParkSliceMs;
+    return (deadline > 0 && deadline < sliceEnd) ? deadline : sliceEnd;
+}
+
 //Declared in net_jobs.h: shared by the resolve wait and the ping wait.
-void NetDrainPipe(int readFd) {
+int NetDrainPipe(int readFd) {
     if (readFd < 0)
-        return;
+        return 0;
     uint8_t scratch[64];
+    int total = 0;
     for (;;) {
         const int n = NetRecv(readFd, scratch, static_cast<int>(sizeof(scratch)));
         if (n <= 0)
-            return;   //would-block (or EOF: the pair is gone)
+            return total;   //would-block (or EOF: the pair is gone)
+        total += n;
     }
+}
+
+//Declared in net_jobs.h: the missed-wake classifier for the ping wait.
+//wokeByBytes is this round's drain result; a waiter that reaches a
+//done record with no ack byte after its park ran to the deadline
+//slept past the fill — the lost-wakeup event. The deadline arm keeps
+//broadcast race losers out: the ready harvest wakes every context
+//parked on the fd, and one that lost the byte race re-enters long
+//before its deadline (VmSchedulerIo.cpp HarvestIoEvents).
+//A deadline-free wait (deadline<=0) has no anchor, so that arm counts
+//every empty re-entry — coarse by design, diagnostic only.
+bool PingWakeWasMissed(bool wokeByBytes, long long deadline,
+    long long nowMs) {
+    if (wokeByBytes)
+        return false;
+    return deadline <= 0 || nowMs >= deadline;
 }
 
 void NetFinishResolve(NetExecState* st, int32_t jobId,
@@ -259,18 +284,15 @@ void NetTcpResolveWait(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
         }
         //The first-entry registration shares the mutex with the
         //worker's fill: either done is visible now, or the ack byte
-        //lands after the registration (R9 lost-wakeup closure). An
-        //unlimited deadline parks in bounded slices (external review
-        //M9): the ack write can be lost (a co-waiter's drain, a full
-        //pipe, a dead poller thread), and the slice re-check bounds
-        //the delay instead of sleeping forever.
-        const long long parkBy = (deadline > 0) ? deadline
-            : h->nowMs(h) + kJobParkSliceMs;
+        //lands after the registration (R9 lost-wakeup closure). The
+        //park is slice-capped either way (M9, NetJobParkDeadline).
+        const long long parkBy =
+            NetJobParkDeadline(deadline, h->nowMs(h));
         {
             const int parked = h->parkForIo(h, readFd, NLANG_EV_READ,
                                             parkBy, true);
             if (parked == 0)
-                return;   //unwound;
+                return;   //unwound; the re-entry re-checks
             if (parked == 2)
                 return;   //v0.17.2: cancelled; no retry
         }

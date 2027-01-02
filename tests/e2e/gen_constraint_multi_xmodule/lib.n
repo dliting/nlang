@@ -12,8 +12,8 @@ public interface Marker {
     public int mark();
 }
 public class Both implements Pred, Marker {
-    public int hit() { return 1; }
-    public int mark() { return 2; }
+    public override int hit() { return 1; }
+    public override int mark() { return 2; }
 }
 public class Dual<T: Pred & Marker> {
     public T f;

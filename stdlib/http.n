@@ -125,7 +125,7 @@ class HttpHeaders {
         return uniqNames;
     }
 
-    public int count() {
+    public int length() {
         return m_names.length();
     }
 

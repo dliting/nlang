@@ -240,9 +240,13 @@ public:
 	{
 		return const_iterator(m_pParent->Children().cend());
 	}
-protected:
-	//Prevent from explicit deletion.
+public:
+	//v0.16.27: the owning node's member unique_ptr frees its view
+	//handle (the holder-owns doctrine), so the dtor is public; the
+	//helpers below stay borrow-only behind the protected section.
 	~TypedNodeListBase() {}
+
+protected:
 
 	/*
 	Push back a field and take the ownership of it.
@@ -294,6 +298,12 @@ class MutableChildNodeList : public TypedNodeListBase<NODE_T, FILTER_T>
 {
 	typedef TypedNodeListBase<NODE_T, FILTER_T> Super_;
 public:
+	//Local aliases for the base's dependent typedefs: a typedef inherited
+	//from a dependent base must be qualified with typename to be a type
+	//(GCC is strict; MSVC resolves the unqualified name).
+	typedef typename Super_::NodeType	NodeType;
+	typedef typename Super_::iterator	iterator;
+
 	explicit MutableChildNodeList(Node *pParent) : Super_(pParent)
 	{
 	}
@@ -319,7 +329,10 @@ public:
 		//the same child-list insertion the node controller uses (the
 		//positional insert was never instantiated before v0.13.7's
 		//array-operator lowering needed it).
-		auto iNode = InsertChildInto(iPos.Source(), pNode, *m_pParent);
+		//this->: m_pParent is a non-type member of the dependent base
+		//TypedNodeListBase; the bare name is not found by unqualified lookup
+		//in a template (GCC is strict; MSVC resolves it).
+		auto iNode = InsertChildInto(iPos.Source(), pNode, *this->m_pParent);
 		return iterator(iNode);
 	}
 
@@ -347,6 +360,11 @@ class ChildFieldList : public TypedNodeListBase<FIELD_T, FILTER_T>
 {
 	typedef TypedNodeListBase<FIELD_T, FILTER_T> Super_;
 public:
+	//Local aliases for the base's dependent typedefs (see
+	//MutableChildNodeList above).
+	typedef typename Super_::NodeType	NodeType;
+	typedef typename Super_::iterator	iterator;
+
 	typedef std::list<FIELD_T *> field_list;
 	typedef std::list<const FIELD_T *> const_field_list;
 	typedef typename FIELD_T::NameType NameType;

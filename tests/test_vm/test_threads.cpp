@@ -131,7 +131,7 @@ static int runSource(const std::string& tag, const std::string& source)
 
 //Slice 6 observation channel: spawned workers cannot return values in K1,
 //so tests capture program output through the host I/O seam (deterministic
-//order assertions — the plan's no-wall-clock rule). io.write/io.print
+//order assertions — the plan's no-wall-clock rule). io.write/io.printLine
 //arrive here verbatim via OnOutput (write = no appended newline, the
 //form exact-string assertions want).
 class CaptureIo : public IHostIo {
@@ -411,7 +411,7 @@ void test_scheduler_quota_skips_nested_windows()
           "control: top-level back-edges count toward the quota");
     CompiledModule nested = buildLinkedModule("sched_nest_tostring",
         "class Box {\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        string s = \"\";\n"
         "        int i = 0;\n"
         "        while (i < 60) {\n"
@@ -498,7 +498,7 @@ void test_thread_ns_yield_in_tostring_suspends()
         "import thread;\n"
         "import io;\n"
         "class Box {\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        thread.yield();\n"
         "        return \"b\";\n"
         "    }\n"
@@ -1235,7 +1235,7 @@ void test_thread_ns_sleep_join_in_tostring_suspend()
         "import thread;\n"
         "import io;\n"
         "class Box {\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        thread.sleep(1);\n"
         "        return \"b\";\n"
         "    }\n"
@@ -1260,7 +1260,7 @@ void test_thread_ns_sleep_join_in_tostring_suspend()
         "import thread;\n"
         "import io;\n"
         "class Box {\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        Thread v = thread.spawn(inner);\n"
         "        thread.join(v);\n"
         "        return \"b\";\n"
@@ -1283,7 +1283,7 @@ void test_thread_ns_sleep_join_in_tostring_suspend()
         "import thread;\n"
         "import io;\n"
         "class Box {\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        Future<int> f = thread.spawn(producer);\n"
         "        int g = f.get();\n"
         "        io.write(\"\" + g);\n"
@@ -1925,7 +1925,7 @@ void test_rmutex_nested_eval_suspends()
         "import io;\n"
         "class Box {\n"
         "    public ReentrantMutex m;\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        m.lock();\n"
         "        m.unlock();\n"
         "        return \"b\";\n"
@@ -1967,7 +1967,7 @@ void test_rmutex_nested_eval_suspends()
         "import io;\n"
         "class Box {\n"
         "    public ReentrantMutex m;\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        if (m.tryLock()) { io.write(\"t\"); m.unlock(); }\n"
         "        else io.write(\"f\");\n"
         "        return \"b\";\n"
@@ -2340,7 +2340,7 @@ void test_channel_recv_in_tostring_suspends()
         "import io;\n"
         "class Box {\n"
         "    public Channel<int> ch;\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        int v = ch.recv();\n"
         "        io.write(\"\" + v);\n"
         "        return \"b\";\n"
@@ -2391,7 +2391,7 @@ void test_window_join_mutual_deadlock()
             "import io;\n"
             "class Slow {\n"
             "    public Thread t;\n"
-            "    public string toString() {\n"
+            "    public override string toString() {\n"
             "        thread.join(t);\n"
             "        return \"x\";\n"
             "    }\n"
@@ -2439,7 +2439,7 @@ void test_window_spawn_prompt()
         "import thread;\n"
         "import io;\n"
         "class W {\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        Thread t = thread.spawn(flat);\n"
         "        thread.sleep(80);\n"
         "        thread.join(t);\n"
@@ -2471,13 +2471,13 @@ void test_window_nested_window()
         "import thread;\n"
         "import io;\n"
         "class Inner {\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        thread.yield();\n"
         "        return \"i\";\n"
         "    }\n"
         "}\n"
         "class Outer {\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        Inner[] a = [Inner()];\n"
         "        io.write(a);\n"
         "        return \"o\";\n"
@@ -2515,7 +2515,7 @@ void test_window_shutdown_translates()
         "import thread;\n"
         "import io;\n"
         "class Slow {\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        thread.sleep(5000);\n"
         "        return \"x\";\n"
         "    }\n"
@@ -2560,7 +2560,7 @@ void test_window_suspension_natural_gc_repeat()
             "import thread;\n"
             "import io;\n"
             "class Slow {\n"
-            "    public string toString() {\n"
+            "    public override string toString() {\n"
             "        thread.yield();\n"
             "        return \"slow-ok\";\n"
             "    }\n"
@@ -4526,7 +4526,7 @@ static void test_nested_window_single_membership()
     TEST(nested_window_single_membership);
     CompiledModule mod = buildLinkedModule("win_nested",
         "class Box {\n"
-        "    public string toString() {\n"
+        "    public override string toString() {\n"
         "        int n = winprobe();\n"
         "        if (n != 1) return \"bad\";\n"
         "        return \"ok\";\n"
@@ -4885,8 +4885,8 @@ static const char* kGcBandSource =
     "        sum = sum + churn2(Box(i + 1), drain(b)) + b.get();\n"
     "        i = i + 1;\n"
     "    }\n"
-    "    io.print(sum);\n"
-    "    io.print(acc);\n"
+    "    io.printLine(sum);\n"
+    "    io.printLine(acc);\n"
     "    return 0;\n"
     "}\n";
 
@@ -5437,7 +5437,7 @@ static void test_gc_escaping_exception_survives_failure_window()
         "int main() {\n"
         "    Thread t = thread.spawn(fragile);\n"
         "    while (!thread.isFailed(t)) { thread.yield(); }\n"
-        "    Exception e = thread.failure(t);\n"
+        "    Exception e = thread.getFailure(t);\n"
         "    io.write(e.message);\n"
         "    return 0;\n"
         "}\n";

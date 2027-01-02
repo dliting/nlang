@@ -14,8 +14,10 @@
     0.9.12 (v2.7)：结构记录尾部读构造器访问。
 ---*/
 #include "ModuleLoaderRecords.h"
+#include "ContractSummaryWire.h"
 #include <nlang/core/ExprDesc.h>
 #include <nlang/runtime/NodeConsts.h>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 
@@ -363,6 +365,48 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
             throw std::runtime_error(
                 "Invalid module: bad function access byte in '"
                 + func.name + "'");
+
+        //v2.37 (0.16.31 design §3): the contract summary, the record's
+        //trailing block after the access byte. The fingerprint is
+        //recomputed from the record just read and compared to the
+        //stamp; a mismatch — corrupted payload, transplanted summary,
+        //changed bytecode — degrades to present=false and the load
+        //continues (design §3: the consumer then reports an unknown
+        //call). A corrupt payloadLen would break the framing of every
+        //following record, so a truncated block still refuses the
+        //image: framing damage follows the existing floor, trust
+        //damage degrades locally.
+        uint8_t summaryPresent = 0;
+        fs.read(reinterpret_cast<char*>(&summaryPresent),
+                sizeof(summaryPresent));
+        if (!fs.good())
+            throw std::runtime_error(
+                "Invalid module: truncated function record in '"
+                + func.name + "'");
+        if (summaryPresent) {
+            uint64_t stamped = 0;
+            uint32_t payloadLen = 0;
+            fs.read(reinterpret_cast<char*>(&stamped), sizeof(stamped));
+            fs.read(reinterpret_cast<char*>(&payloadLen),
+                    sizeof(payloadLen));
+            if (!fs.good())
+                throw std::runtime_error(
+                    "Invalid module: truncated summary block in '"
+                    + func.name + "'");
+            std::string payload(payloadLen, '\0');
+            if (payloadLen > 0)
+                fs.read(payload.data(), payloadLen);
+            if (!fs.good())
+                throw std::runtime_error(
+                    "Invalid module: truncated summary payload in '"
+                    + func.name + "'");
+            ContractSummary parsed;
+            if (stamped == StampSummary(mod, func, payload)
+                && ParseSummaryPayload(parsed, payload))
+                func.summary = std::move(parsed);
+            //else: mismatched or malformed — degraded, summary stays
+            //empty, no error (design §3's degrade rule).
+        }
     }
 }
 

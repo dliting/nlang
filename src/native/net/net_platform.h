@@ -53,6 +53,13 @@ struct NetEndpoint {
 bool NetPlatformInit();
 
 //--- TCP -----------------------------------------------------------------
+//The wire port is 16-bit; a port argument outside 0..65535 must be
+//refused by the address builders, not truncated (the old straight
+//casts turned 65536 into the ephemeral port 0 and 70000 into 4464 —
+//R-6). One statement of the rule for both platforms' MakeAddr.
+inline bool NetPortValid(int port) {
+    return port >= 0 && port <= 65535;
+}
 int NetOpenTcpStream(NetFamily family);
 //port 0 = auto; addr "::" → dual-stack listener (IPV6_V6ONLY=0 set
 //before bind, IPv4 peers arrive v4-mapped).
@@ -145,6 +152,15 @@ int NetIcmpEcho(const std::string& host, const uint8_t* payload, int len,
 //recvfrom errno. Pure function so the timeout-vs-unreachable split is
 //unit-testable without a live network.
 int NetIcmpStatusVerdict(int platformCode);
+//Maps a Windows ICMP echo reply to net.ping's rtt result (R-1): a
+//successful reply answers the API-measured milliseconds (0 is
+//legitimate on loopback), a timeout answers -1, the unreachable/error
+//family answers -2 so the caller arms the honest splice. replyArrived
+//(the API's reply count > 0) gates the success arm — without it a
+//zero-filled reply buffer must not read as a 0-ms success. Pure
+//function beside NetIcmpStatusVerdict; POSIX defines no twin (its
+//echo measures elapsed time directly).
+int NetIcmpReplyRtt(int platformCode, unsigned rttMs, bool replyArrived);
 
 //--- raw ICMP sockets (IcmpSocket) -----------------------------------------
 //Windows: SOCK_RAW/IPPROTO_ICMP (admin; bind reports the admin
@@ -174,5 +190,13 @@ std::string NetTakeLastErrorOverride();
 //store is out of reach; the wait native splices this in on the
 //caller's context — 0.12.9 review M-2).
 std::string NetResolveErrorText(int resolveErr);
+//The OS error number for the two failure modes programs branch on by
+//name (a bind collision, an unresolvable host). The script layer
+//exposes these as the named constants SocketException.AddrInUse and
+//SocketException.HostNotFound): the values are platform
+//specific, so the natives resolve them here to the current OS's number
+//instead of probing the platform in the script layer.
+int NetErrAddrInUseCode();
+int NetErrHostNotFoundCode();
 
 }  //namespace nlang

@@ -35,7 +35,7 @@ int main() {
     if (statusOf(sendRaw(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")) != 200) { return 9; }
 
     srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 

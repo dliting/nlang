@@ -1,4 +1,4 @@
-//0.9.0: direct-init declaration. `Point p(2, 3);` decomposes into the
+//0.9.0: direct-init declaration. `Point p = Point(2, 3);` decomposes into the
 //same tree as `Point p = Point(2, 3);` — the class type is already
 //resolved at the declaration, the ctor args flow through the shared
 //new-expression resolve (class check, arity, argument resolution).
@@ -9,8 +9,8 @@ class Point {
 }
 
 int main() {
-    Point p(2, 3);
-    Point q(4, 5);
+    Point p = Point(2, 3);
+    Point q = Point(4, 5);
     if (p.x + p.y != 5) { return 9; }
     return q.y + 2;
 }

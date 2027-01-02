@@ -1,9 +1,11 @@
 #pragma once
+#include "FaultModel.h"
 #include <nlang/compiler/Verification.h>
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/SnData.h>
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
+#include <nlang/compiler/SnArrayTypeToken.h>
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <unordered_map>
 
@@ -14,6 +16,10 @@ struct State {
     Store current;
     std::unordered_map<const SnField*, const SnField*> arrayAliases;
     std::unordered_map<TermId, TermId> contents;
+    //v0.16.34 sec1: while a creation body is inlined, `this` is the new
+    //object — receiver reads and stores route to its field row instead of
+    //the method-receiver scalar regime. 0 = no object under construction.
+    TermId self = 0;
     const SnField* guard = nullptr;
     bool held = false, constructing = false, initialized = false;
     std::unordered_map<const SnField*, SnLambdaExpr*> callbacks;
@@ -40,11 +46,65 @@ inline Site Source(const SyntaxNode& node)
     throw Diagnostic{Source(node), message, category};
 }
 
+//The exit-path emitter (defined in ExitGoals.h): the array generators
+//below fire faults through it so a fault inside a try reaches the
+//handler model. Declared here — after State, whose type the signature
+//needs — so the calls below resolve against this declaration instead of
+//instantiation-time ADL; the WSL gate caught the missing edge in
+//v0.16.32 because MSVC permissive lookup masked it.
+template<class G>
+void Fault(G&, State&, SyntaxNode& node, GoalKind kind,
+           TermId predicate, FaultSource source);
+
 inline NodeKind Scalar(const SyntaxNode& node, const SnField* type)
 {
+    //v0.16.34 sec1: an enum value is its int32 constant (spec 4.6.2);
+    //enum-typed params, locals and results bind through the same rule.
+    if (type && type->Kind() == NK_EnumDecl) return NK_Int32;
+    //v0.16.34 sec4: a char binds as its byte value — the machine
+    //integer charAt returns, not a separate modeled family.
+    if (type && type->Kind() == NK_Char) return NK_Int32;
+    //v0.16.34 sec1: a string binds as an abstract whole (an opaque ID the
+    //solver can compare); only modeled evidence proves facts about it.
+    if (type && type->Kind() == NK_String) return NK_String;
+    //v0.16.34 sec1: an object reference binds as an opaque whole too — a
+    //numeral minted at its creation point. Equality on IDs is reference
+    //identity; everything else about the reference goes through fields.
+    if (type && type->Kind() == NK_ClassDecl) return NK_ClassDecl;
     if (!type || (type->Kind() != NK_Bool && !PrimKindIsInteger(type->Kind())))
         Reject(node, "expected a bound integer or bool", "unbound_scalar");
     return type->Kind();
+}
+
+//An enum member read (Color.Red) is a resolved constant (ExprResolver
+//stamps it in bodies; ContractChecker stamps it in clauses).
+template<class G>
+TermId EnumConstant(G& g, const SyntaxNode& node, const SnField* field,
+                    Domain domain)
+{
+    const auto value = static_cast<const SnEnumMember*>(field)->Value();
+    return g.Add(node, NK_Int32, domain, Literal{std::to_string(value)});
+}
+
+//v0.16.34 sec1: a string literal is an opaque constant ID; the plan
+//collects one ID per distinct content and the encoding asserts them
+//pairwise distinct, so equality and difference against known contents
+//prove against the same facts the VM compares.
+//v0.16.34 sec4: a literal's length face is its byte count — a constant
+//row, so bounds and length relations against known contents prove
+//exactly.
+template<class G>
+TermId String(G& g, SnLiteralExpr& expr, Domain domain)
+{
+    auto& content = *expr.Value().Data().m_String;
+    auto [slot, fresh] = g.plan.stringContents.emplace(content, g.plan.stringContents.size());
+    const auto id = g.Add(expr, NK_String, domain, Literal{std::to_string(slot->second)});
+    if (fresh) {
+        g.plan.distinctLiterals.push_back(id);
+        g.plan.lengths.emplace(id, g.Add(expr, NK_Int32, Domain::Machine,
+            Literal{std::to_string(content.size())}));
+    }
+    return id;
 }
 
 template<class G>
@@ -52,6 +112,7 @@ TermId Constant(G& g, SnLiteralExpr& expr, Domain domain)
 {
     if (expr.ContainFlags(NF_NullLiteral)) Reject(expr, "null is unsupported");
     auto type = expr.Value().Type()->Kind();
+    if (type == NK_String) return String(g, expr, domain);
     auto& bits = expr.Value().Data();
     std::string value;
     switch (type) {
@@ -65,7 +126,16 @@ TermId Constant(G& g, SnLiteralExpr& expr, Domain domain)
 
 struct Array {
     TermId present, length;
+    //v0.16.34 sec1: the content generation moved onto the array so two
+    //creations with the same size expression cannot share a generation.
+    TermId generation = 0;
     std::string name;
+    //A locally created array has no caller-visible alias, so stores
+    //need no NVM opt-in and calls only cost stale contents.
+    bool owned = false;
+    //Per-dimension sizes; `length` is the total cell count (the
+    //product). Rank rides dims.size() — one or two for now.
+    std::vector<TermId> dims;
 };
 using Arrays = std::unordered_map<const SnField*, Array>;
 
@@ -82,16 +152,79 @@ template<class G>
 void DeclareArray(G& g, State& state, const SnDataField& param)
 {
     auto* type = dynamic_cast<SnArrayTypeExpr*>(param.Type());
-    if (param.ContainFlags(NF_Ref) || !type || type->Rank() != 1 ||
+    if (param.ContainFlags(NF_Ref) || !type || type->Rank() < 1 || type->Rank() > 2 ||
         !type->ElementType()->Field() || type->ElementType()->Field()->Kind() != NK_Int32)
-        Reject(param, "expected a stable one-dimensional int array");
+        Reject(param, "expected a stable rank-1 or rank-2 int array");
     auto present = Input(g, param, NK_Bool, param.Name() + ".present");
-    auto length = Input(g, param, NK_Int32, param.Name() + ".length");
-    state.contents[length] = g.nextContents++;
-    g.arrays.emplace(&param, Array{present, length, param.Name()});
+    //A rank-2 parameter binds each dimension as its own input so the
+    //bounds check per dimension and the total length (the product, what
+    //m.length() reads) both reason over real terms.
+    std::vector<TermId> dims;
+    for (std::size_t d = 0; d < type->Rank(); ++d)
+        dims.push_back(Input(g, param, NK_Int32,
+            param.Name() + (type->Rank() == 1 ? ".length" : ".dim" + std::to_string(d))));
+    auto length = dims[0];
+    for (std::size_t d = 1; d < dims.size(); ++d)
+        length = g.Add(param, NK_Int32, Domain::Machine,
+            Operation{Op::OP_Mul, length, dims[d]});
+    g.arrays.emplace(&param,
+        Array{present, length, g.nextContents++, param.Name(), false, dims});
+    //The caller's row is unknown but consistent — reads from it may prove
+    //facts about repeated reads without claiming a value.
+    g.evidenced.insert(g.arrays.at(&param).generation);
     auto zero = g.Add(param, NK_Int32, Domain::Machine, Literal{"0"});
-    auto valid = g.Add(param, NK_Bool, Domain::Machine, Operation{Op::OP_GreaterEqual, length, zero});
-    g.plan.preconditions.push_back({Source(param), valid});
+    for (auto dim : dims) {
+        auto valid = g.Add(param, NK_Bool, Domain::Machine,
+            Operation{Op::OP_GreaterEqual, dim, zero});
+        g.plan.preconditions.push_back({Source(param), valid});
+    }
+}
+
+//v0.16.34 sec1: a local array starts present with length 0; the lowered
+//creation assignment replaces the entry with the real length and a
+//zero-filled content generation (or literal pins).
+template<class G>
+void DeclareLocalArray(G& g, State& state, const SnField& local,
+                       const SnField* resolved)
+{
+    //The resolved type row is the interned array token (rank rides it).
+    auto* token = dynamic_cast<const SnArrayTypeToken*>(resolved);
+    if (!token || token->Rank() < 1 || token->Rank() > 2 || !token->ElemTypeOf() ||
+        token->ElemTypeOf()->Kind() != NK_Int32)
+        Reject(local, "expected a rank-1 or rank-2 int array");
+    std::vector<TermId> dims;
+    for (std::size_t d = 0; d < token->Rank(); ++d)
+        dims.push_back(g.Add(local, NK_Int32, Domain::Machine, Literal{"0"}));
+    auto length = dims[0];
+    for (std::size_t d = 1; d < dims.size(); ++d)
+        length = g.Add(local, NK_Int32, Domain::Machine,
+            Operation{Op::OP_Mul, length, dims[d]});
+    auto present = g.Add(local, NK_Bool, Domain::Machine, Literal{"1"});
+    g.arrays.emplace(&local,
+        Array{present, length, g.nextContents++, local.Name(), true, dims});
+}
+
+//The creation assignment: the dimension terms come from the size
+//expressions, the total length is their product, the content generation
+//starts zero-filled.
+template<class G>
+void CreateArray(G& g, State& state, const SnField& field, const SyntaxNode& site,
+                 const std::vector<TermId>& dims)
+{
+    if (dims.empty() || dims.size() > 2)
+        Reject(site, "expected a rank-1 or rank-2 int array creation");
+    for (auto dim : dims)
+        if (g.plan.terms.at(dim).type != NK_Int32)
+            Reject(site, "expected an int array size");
+    auto present = g.Add(site, NK_Bool, Domain::Machine, Literal{"1"});
+    auto length = dims[0];
+    for (std::size_t d = 1; d < dims.size(); ++d)
+        length = g.Add(site, NK_Int32, Domain::Machine,
+            Operation{Op::OP_Mul, length, dims[d]});
+    const auto generation = g.nextContents++;
+    g.plan.fills.push_back({generation, g.Add(site, NK_Int32, Domain::Machine, Literal{"0"})});
+    g.evidenced.insert(generation);
+    g.arrays[&field] = Array{present, length, generation, field.Name(), true, dims};
 }
 
 inline const SnField* ArrayKey(const State& state, SnExpression* expr)
@@ -123,58 +256,86 @@ std::optional<TermId> NullComparison(G& g, const State& state, SnBinaryExpr& exp
 }
 
 template<class G>
-void Require(G& g, State& state, GoalKind kind, SyntaxNode& node, TermId condition)
-{
-    g.GoalAt(state, kind, node, condition);
-    state.path.push_back({condition, true, Source(node)});
-}
-
-template<class G>
 TermId Length(G& g, State& state, SnMemberExpr& expr, Domain domain)
 {
     const auto& array = Lookup(g.arrays, state, expr.Outer());
     auto* call = dynamic_cast<SnInvokeExpr*>(expr.Inner());
-    if (domain != Domain::Machine || !call || call->CalleeExpr() ||
+    if (!call || call->CalleeExpr() ||
         call->CalleeName() != "length" || call->Params().begin() != call->Params().end())
         Reject(expr, "expected a built-in array length read in the body");
-    Require(g, state, GoalKind::ArrayNonnull, expr, array.present);
+    Fault(g, state, expr, GoalKind::ArrayNonnull, array.present,
+          FaultSource::NullPointer);
+    //S3-10 (0.16.31 design §3): contract clauses read in the
+    //Mathematical domain, the length term lives in Machine — wrap it in
+    //the same conversion Bind uses instead of rejecting every
+    //length-bearing contract clause.
+    if (domain == Domain::Mathematical)
+        return g.Add(expr, NK_Int32, Domain::Mathematical,
+            Conversion{array.length});
     return array.length;
 }
 
 // Array references and lengths are immutable. Each content identifier names
 // one index-to-value function in the solver and is unique across all paths.
+//v0.16.34 sec1: observed object field rows refresh with the arrays — a
+//call could store through any alias, so no field claim survives it.
 template<class G>
 void RefreshElements(G& g, State& state, BoundaryAssumption* event = nullptr)
 {
     for (auto& [field, array] : g.arrays) {
-        state.contents[array.length] = g.nextContents++;
+        array.generation = g.nextContents++;
         if (event) event->invalidated.push_back(array.name + "[*]");
+    }
+    for (auto& [field, generation] : g.fieldGenerations) {
+        generation = g.nextContents++;
+        if (event) event->invalidated.push_back(field->Name() + "[*]");
     }
 }
 
+//Each subscript position wraps in its own dimension (VM v0.14.22 D-2/D-3:
+//a negative position counts from the end, one add, no clamp) and the
+//element address is the row-major flat index. The bounds goal per
+//dimension is the exact complement of the VM trap condition — the
+//executable index domain is -dim..dim-1. The pre-wrap `index >= 0` lower
+//bound produced counterexamples the VM could never trap on. Content cells
+//key on the wrapped flat index, so a negative subscript aliases the same
+//cell as its positive twin exactly as the VM lays it out.
 template<class G, class Access>
-TermId CheckIndex(G& g, State& state, Access& expr, const Array& array)
+TermId CheckIndices(G& g, State& state, Access& expr, const Array& array)
 {
-    if (expr.Indices().size() != 1) Reject(expr, "expected one index");
+    if (expr.Indices().size() != array.dims.size())
+        Reject(expr, "expected one subscript per array dimension");
     const auto domain = Domain::Machine;
-    auto index = g.Read(state, *expr.Index());
-    if (g.plan.terms.at(index).type != NK_Int32) Reject(expr, "expected an int index");
-    Require(g, state, GoalKind::ArrayNonnull, expr, array.present);
+    Fault(g, state, expr, GoalKind::ArrayNonnull, array.present,
+          FaultSource::NullPointer);
     auto zero = g.Add(expr, NK_Int32, domain, Literal{"0"});
-    //Executable index domain: -length..length-1 (negative counts from
-    //the end; -length-1 still traps). This is the exact complement of
-    //the VM gate.
-    auto lower = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Sub, zero, array.length});
-    auto low = g.Add(expr, NK_Bool, domain, Operation{Op::OP_GreaterEqual, index, lower});
-    auto high = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, array.length});
-    auto valid = g.Add(expr, NK_Bool, domain, Operation{Op::OP_LogicalAnd, low, high});
-    Require(g, state, GoalKind::ArrayBounds, expr, valid);
-    //Read/write CONTENT is keyed by the wrapped coordinate: raw -1 and
-    //len-1 address the same element, so the array model must normalize
-    //(ite(index < 0, index + len, index)) before reads and writes.
-    auto neg = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, zero});
-    auto wrapped = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Add, index, array.length});
-    return g.Add(expr, NK_Int32, domain, Select{neg, wrapped, index});
+    //Strides fold row-major from the last dimension.
+    std::vector<TermId> strides(array.dims.size());
+    auto stride = g.Add(expr, NK_Int32, domain, Literal{"1"});
+    for (std::size_t d = array.dims.size(); d-- > 0;) {
+        strides[d] = stride;
+        stride = g.Add(expr, NK_Int32, domain,
+            Operation{Op::OP_Mul, stride, array.dims[d]});
+    }
+    auto flat = zero;
+    for (std::size_t d = 0; d < array.dims.size(); ++d) {
+        const auto dim = array.dims[d];
+        auto index = g.Read(state, *expr.Indices()[d]);
+        if (g.plan.terms.at(index).type != NK_Int32) Reject(expr, "expected an int index");
+        auto lower = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Sub, zero, dim});
+        auto low = g.Add(expr, NK_Bool, domain, Operation{Op::OP_GreaterEqual, index, lower});
+        auto high = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, dim});
+        auto valid = g.Add(expr, NK_Bool, domain, Operation{Op::OP_LogicalAnd, low, high});
+        Fault(g, state, expr, GoalKind::ArrayBounds, valid, FaultSource::IndexBounds);
+        auto negative = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, zero});
+        auto shifted = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Add, index, dim});
+        auto wrapped = g.Add(expr, NK_Int32, domain,
+            If{negative, shifted, index});
+        auto cell = g.Add(expr, NK_Int32, domain,
+            Operation{Op::OP_Mul, wrapped, strides[d]});
+        flat = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Add, flat, cell});
+    }
+    return flat;
 }
 
 template<class G>
@@ -182,23 +343,115 @@ TermId Element(G& g, State& state, SnSubscriptExpr& expr, Domain domain)
 {
     if (expr.NewArrayElem()) Reject(expr, "expected an array read");
     const auto& array = Lookup(g.arrays, state, expr.Array());
-    auto index = CheckIndex(g, state, expr, array);
+    auto index = CheckIndices(g, state, expr, array);
     auto value = Input(g, expr, NK_Int32, array.name + "[read]");
-    g.plan.reads.push_back({state.contents.at(array.length), index, value});
+    //v0.16.34 sec1: no evidence behind this generation (a call refreshed
+    //the contents away) — the read value carries no claims; obligations
+    //built on it report Unknown, not a counterexample the VM could never
+    //produce. The precision unit is the obligation, not the path.
+    if (!g.evidenced.count(array.generation)) g.plan.unevidenced.insert(value);
+    g.plan.reads.push_back({array.generation, index, value});
     return domain == Domain::Machine ? value : g.Add(expr, NK_Int32, domain, Conversion{value});
 }
 
 template<class G>
 void StoreElement(G& g, State& state, SnSubscriptAssignStmt& stmt)
 {
-    if (!g.limits.nvm || state.guard) Reject(stmt, "array writes require the NVM array model");
+    //v0.16.34 sec1: an owned local array has no caller-visible alias, so
+    //its stores ride the plain array model without the NVM opt-in.
+    auto* target = ArrayKey(state, stmt.Array());
+    auto found = g.arrays.find(target);
+    if ((found == g.arrays.end() || !found->second.owned) && (!g.limits.nvm || state.guard))
+        Reject(stmt, "array writes require the NVM array model");
     const auto& array = Lookup(g.arrays, state, stmt.Array());
-    auto index = CheckIndex(g, state, stmt, array);
+    auto index = CheckIndices(g, state, stmt, array);
     auto value = g.Read(state, *stmt.Value());
     if (g.plan.terms.at(value).type != NK_Int32) Reject(stmt, "expected an int element");
     // Local aliases share this root. Other parameters may alias it and lose all facts.
-    const auto before = state.contents.at(array.length);
+    const auto before = array.generation;
     RefreshElements(g, state);
-    g.plan.writes.push_back({before, state.contents.at(array.length), index, value});
+    const auto after = g.arrays.at(ArrayKey(state, stmt.Array())).generation;
+    //v0.16.34 sec1: the store chain re-establishes content evidence.
+    g.evidenced.insert(after);
+    g.plan.writes.push_back({before, after, index, value});
+}
+
+//v0.16.34 sec1: the reference behind an object-typed expression — the
+//numeral minted at its creation, or the object under construction behind
+//`this`. Empty when the expression is not a bound object, so callers fall
+//through to the method-receiver and array regimes.
+template<class G>
+std::optional<TermId> ObjectRef(G& g, const State& state, SnExpression* expr)
+{
+    if (!expr) return {};
+    if (expr->Kind() == NK_ThisExpr) {
+        if (state.self) return state.self;
+        return {};
+    }
+    auto* id = dynamic_cast<SnIdentifierExpr*>(expr);
+    if (!id || !id->Field()) return {};
+    const auto bound = state.current.find(id->Field());
+    if (bound == state.current.end()) return {};
+    if (g.plan.terms.at(bound->second).type == NK_ClassDecl) return bound->second;
+    return {};
+}
+
+//The field behind p.f on a bound object — the read arm gates tolerantly
+//(a non-field member falls through to arrays), the store arm has already
+//resolved an object, so a non-field member there is a hard reject.
+inline const SnField* ObjectField(SnMemberExpr& expr)
+{
+    auto* inner = dynamic_cast<SnIdentifierExpr*>(expr.Inner());
+    auto* field = inner ? inner->Field() : nullptr;
+    if (!field || field->Kind() != NK_ClassField || field->ContainFlags(NF_Static) ||
+        field->IsArrayType() || field->ContainFlags(NF_Ref))
+        Reject(expr, "expected a scalar object field");
+    return field;
+}
+
+//The object-field content-map family (SeedField, NullGuard, FieldRead,
+//FieldStore, StoreField) lives in FieldMapGoals.h — same machinery as the
+//array element regime, split out for the source-size guard.
+
+//A constructor call creates an object: a fresh reference numeral, its
+//arguments bound into the creation frame, the contractless body inlined
+//with `this` routed to the new row. Identity rides the minted numeral —
+//two creations are distinct references, an alias assignment shares one.
+template<class G>
+TermId CreateObject(G& g, State& state, SnInvokeExpr& call)
+{
+    auto* ctor = call.CtorFunction();
+    if (!ctor || !ctor->Body() || !ctor->Contracts().empty())
+        Reject(call, "expected a contractless creation body");
+    if (!g.expanding.insert(ctor).second)
+        Reject(call, "recursive creation is unsupported");
+    auto locals = state.current;
+    auto formals = ctor->Params().begin();
+    for (auto& arg : call.Params()) {
+        if (formals == ctor->Params().end() || arg.Kind() == NK_NamedArgExpr ||
+            formals->ContainFlags(NF_Ref))
+            Reject(call, "unsupported creation binding");
+        auto value = g.Read(state, arg);
+        if (g.plan.terms.at(value).type != Scalar(call, formals->EvalDataType()))
+            Reject(call, "creation argument conversion");
+        locals[&*formals] = value;
+        ++formals;
+    }
+    if (formals != ctor->Params().end()) Reject(call, "missing creation arguments");
+    auto object = g.Add(call, NK_ClassDecl, Domain::Machine,
+        Literal{std::to_string(++g.nextObject)});
+    state.current.swap(locals);
+    const auto saved = state.self;
+    state.self = object;
+    States done;
+    //A copy, not a move: a reject inside the body must leave the caller's
+    //state whole for the enclosing path-poison handler.
+    g.Block(state, *ctor->Body(), done);
+    if (done.size() != 1) Reject(call, "expected a straight-line creation body");
+    state = std::move(done.front());
+    state.self = saved;
+    state.current.swap(locals);
+    g.expanding.erase(ctor);
+    return object;
 }
 } // namespace nlang::verification::generation

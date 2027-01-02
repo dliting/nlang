@@ -53,10 +53,10 @@ sequence of elements of type `T`.
 | Method | Signature | Effect | Failure behavior |
 | --- | --- | --- | --- |
 | `add(value)` | `void add(T value)` | appends `value` | — |
-| `get(i)` | `T& get(int i)` | the element at position `i` — a reference-preserving read (see below); a negative position counts from the end | domain `-len`..`len-1`; out of range raises `IndexOutOfBoundsException` |
-| `set(i, value)` | `void set(int i, T value)` | replaces the element at `i` (a struct value is written in place into the record that position owns, §4.7.4); negative positions count from the end | domain `-len`..`len-1`; out of range raises `IndexOutOfBoundsException` |
+| `get(i)` | `T& get(int i)` | the element at position `i` — a reference-preserving read (see below) | domain `-len`..`len-1`, a negative position counts from the end; out of range raises `IndexOutOfBoundsException` |
+| `set(i, value)` | `void set(int i, T value)` | replaces the element at `i` (a struct value is written in place into the record that position owns, §4.7.4) | domain `-len`..`len-1`, a negative position counts from the end; out of range raises `IndexOutOfBoundsException` |
 | `length()` | `int length()` | the element count | — |
-| `removeAt(i)` | `void removeAt(int i)` | removes the element at `i`, shifting later elements down; this is an operation parameter, so its range stays strict (no negative counting) | out of range raises `IndexOutOfBoundsException` |
+| `removeAt(i)` | `void removeAt(int i)` | removes the element at `i`, shifting later elements down | out of range raises `IndexOutOfBoundsException` (positions do not wrap) |
 | `indexOf(value)` | `int indexOf(T value)` | the first position matching `value`, `-1` if none | — |
 | `contains(value)` | `bool contains(T value)` | whether some position matches `value` | — |
 | `copy()` | `List<T> copy()` | a fresh list carrying the same element handles (shallow copy; reading a container field of a const aggregate yields this copy, §4.8.12) | — |
@@ -110,7 +110,7 @@ A `Dict<K, V>` (§4.12) maps keys of type `K` to values of type `V`.
 | `remove(key)` | `int remove(K key)` | removes the entry for `key`; yields `1` if one was removed, `0` if the key was not found | — |
 | `clear()` | `void clear()` | removes every entry | — |
 | `copy()` | `Dict<K, V> copy()` | a fresh dict carrying the same entry handles (shallow copy; reading a container field of a const aggregate yields this copy, §4.8.12) | — |
-| `count()` | `int count()` | the entry count | — |
+| `length()` | `int length()` | the entry count | — |
 | `keys()` | `List<K> keys()` | a fresh `List<K>` of the keys in insertion order | — |
 | `toString()` | `string toString()` | `{k1: v1, k2: v2, ...}`, in insertion order (§11.2) | — |
 
@@ -160,7 +160,7 @@ table — so its storage and ordering rules are `Dict`'s key rules
 | `add(item)` | `bool add(T item)` | appends `item` in insertion order when absent; yields whether an element was added | — |
 | `contains(item)` | `bool contains(T item)` | whether `item` is in the set | — |
 | `remove(item)` | `bool remove(T item)` | removes `item` when present; yields whether a removal happened | — |
-| `count()` | `int count()` | the element count | — |
+| `length()` | `int length()` | the element count | — |
 | `clear()` | `void clear()` | removes every element | — |
 | `copy()` | `Set<T> copy()` | a fresh set carrying the same element handles (shallow copy) | — |
 | `values()` | `List<T> values()` | a fresh `List<T>` holding every element in insertion order | — |

@@ -5,7 +5,12 @@
 An enumeration is a distinct type declared with `enum` (§2.4). It
 has a fixed set of named *members*, each with a non-negative
 integer value: an explicit value, or one greater than the previous
-member, counting from 0. A negative explicit value is a
+member, counting from 0. An explicit value must be a compile-time
+integer constant expression — a literal, a negation, or a constant
+subexpression of `+ - * / % & | ^ << >>` and parentheses. A call, a
+variable, a floating value, a division by zero or a result outside
+`int32` fails the whole declaration with `the value of enum member
+"..." must be a constant expression.` A negative explicit value is a
 compile-time error.
 
 ```nlang
@@ -39,6 +44,18 @@ representation — and an enumeration has no object identity:
 `switch` over an enumeration matches on the integer value (§6.3).
 A struct or class field of enumeration type stores the integer
 value (§4.7, §4.8).
+
+An enumeration is a distinct type, not an `int` spelling: the
+arithmetic, shift and bitwise operators reject enum operands
+(`Color.Red + 1`, `Color.Red << 1` and `Color.Red & Color.Green`
+are compile-time errors). Ordered comparisons and equality stay
+legal and compare the representation; cast to `int` first when
+the underlying value is wanted. A compound assignment `op=` is
+checked as the expansion `x = x op e`, so `c += 1` and
+`i += Color.Red` both report the same enum-arithmetic error. Inside
+an enumeration method
+`this` is the underlying `int32` (§4.6.2), so its arithmetic is
+ordinary integer arithmetic.
 
 ## 4.6.2 Enum methods
 

@@ -81,6 +81,6 @@ int main() {
     srv.close();
     thread.join(acceptor);
     if (total != 16) { return 1; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

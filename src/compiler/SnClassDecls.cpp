@@ -10,6 +10,8 @@
 #include "SyntaxNodeVisitor.h"
 #include "BuildEnvironment.h"
 #include <nlang/compiler/SnTypes.h>
+#include <nlang/compiler/GenericInstanceRegistry.h>
+#include "ModuleBuilderChecks.h"
 #include <nlang/runtime/StackDump.h>
 #include <set>
 #include <vector>
@@ -221,13 +223,38 @@ const SnFunction *SnClassDecl::FindDispatchWinner(
 	return nullptr;
 }
 
+const SnFunction *SnClassDecl::FindSignatureWinner(
+	const SnFunction &required, const GenericInstanceRegistry &generics) const
+{
+	std::set<const SnClassDecl*> seen;
+	for (auto *pChain = this; pChain && !seen.count(pChain);
+		pChain = pChain->SuperClass())
+	{
+		seen.insert(pChain);
+		if (pChain->IsBuiltinClass())
+			break;
+		for (auto &member : pChain->Members())
+			if (member.Kind() == NK_Function
+				&& !member.ContainFlags(NF_Static)
+				&& member.Name() == required.Name())
+			{
+				const auto &candidate =
+					static_cast<const SnFunction&>(member);
+				if (SignaturesIdentical(generics, candidate, required))
+					return &candidate;
+			}
+	}
+	return nullptr;
+}
+
 //Abstract obligations of the whole chain, outermost ancestor first (the
 //order the instantiation gate reports). NF_Static | NF_Native members
 //never carry the obligation pair (the grammar exempts natives; the
 //static conflict is a declaration error), so the skip here is a shape
 //guard, not the primary defense.
 void SnClassDecl::CollectAbstractObligations(
-	std::vector<const SnFunction*> &out) const
+	std::vector<const SnFunction*> &out,
+	const GenericInstanceRegistry *generics) const
 {
 	std::vector<const SnClassDecl*> chain;
 	std::set<const SnClassDecl*> seen;
@@ -249,7 +276,10 @@ void SnClassDecl::CollectAbstractObligations(
 			//Winner-still-abstract rule: a concrete override anywhere in
 			//dispatch order satisfies the obligation; an abstract winner
 			//(own re-declaration, re-abstraction) keeps it open.
-			auto *pWinner = FindDispatchWinner(member.Name());
+			const SnFunction *pWinner = generics
+				? FindSignatureWinner(
+					static_cast<const SnFunction&>(member), *generics)
+				: FindDispatchWinner(member.Name());
 			if (pWinner && !pWinner->ContainFlags(NF_Abstract))
 				continue;
 			out.push_back(static_cast<const SnFunction*>(&member));

@@ -65,4 +65,23 @@ SnExpression *SynthBornResolvedTypeExpr(SnField *pRow,
 	return pNamed;
 }
 
+//v2.37 (0.16.31 design §3): the postcondition result reference of a
+//rebuilt contract clause. The source-path shape is an identifier NAMED
+//"result", born-resolved to the owning function — ContractChecker::Bind
+//matches the name (anything else fails Lookup: the generic synthesizer
+//naming the identifier after the field itself reported "unknown contract
+//name '<fn>'" at every consumer), the verifier's call-site store matches
+//the Field (the callee). Same protected channel as the type factory
+//above, a dedicated shape.
+SnExpression *SynthBornResolvedResultRef(SnField *pRow,
+	const ISourceLocation &loc)
+{
+	NLANG_ASSERT(pRow);
+	auto *pResult = new SnIdentifierExpr(new std::string("result"), loc);
+	pResult->EvalDataType(pRow);
+	pResult->m_pField = pRow;
+	pResult->AddFlags(NF_Resolved);
+	return pResult;
+}
+
 } //namespace nlang

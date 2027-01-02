@@ -20,7 +20,9 @@ type-parameter arrays, member-name collisions).
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>
 #include <memory>
+#ifndef Q_MOC_RUN
 #include <filesystem>
+#endif
 #include <fstream>
 #include <string>
 #include <utility>
@@ -503,7 +505,7 @@ private slots:
             "    public native int size();\n"
             "}\n"
             "class WithImpl<T> implements IF {\n"
-            "    public native int ifc();\n"
+            "    public override native int ifc();\n"
             "}\n"
             "int main() { return 0; }\n");
         const auto outcome = compileSource("generic_inherit", path);

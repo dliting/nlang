@@ -8,7 +8,7 @@ class Shape {
     public virtual int sides() { return 0; }
 }
 class Triangle : Shape2 {
-    public int sides() { return 3; }
+    public override int sides() { return 3; }
 }
 int count(Shape s) { return s.sides(); }
 int main() {

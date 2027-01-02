@@ -60,7 +60,7 @@ void markC(RequestContext ctx) {
 // Subclass style, same marks; the marks differ from the free functions' so the
 // leg can tell which style wrote what.
 class Timing : web.Middleware {
-    public void process(RequestContext ctx) {
+    public override void process(RequestContext ctx) {
         Trace.log = Trace.log + "B";
         ctx.next();
         Trace.log = Trace.log + "b";
@@ -70,7 +70,7 @@ class Timing : web.Middleware {
 // Answers with the terminal body and marks that it did, so a leg can tell "the
 // chain ran to the end" from "some middleware answered on the way down".
 class Terminal : web.Middleware {
-    public void process(RequestContext ctx) {
+    public override void process(RequestContext ctx) {
         Trace.log = Trace.log + "N";
         ctx.text(200, "N");
     }
@@ -307,7 +307,7 @@ HttpResponse getWithCookie(string urlText, string cookieHeader) {
 // (a parked keep-alive connection is force-closed, not counted), then close it.
 int closeServer(web.app.App app) {
     if (app.drain(5000) != 0) {
-        io.print("the server drained with a residual connection");
+        io.printLine("the server drained with a residual connection");
         return 1;
     }
     app.close();
@@ -331,7 +331,7 @@ int main() {
     if (legLateRegistration() != 0) { bad = bad + 1; }
     if (legStreamCancelledByErrorStage() != 0) { bad = bad + 1; }
     if (legSetCookieRejectsSmuggledValue() != 0) { bad = bad + 1; }
-    if (bad == 0) { io.print("ok"); }
+    if (bad == 0) { io.printLine("ok"); }
     return bad;
 }
 
@@ -349,11 +349,11 @@ int legOnionOrder() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/");
     if (Trace.log != "ABCNcba") {
-        io.print("leg A the chain logged " + Trace.log + ", want ABCNcba");
+        io.printLine("leg A the chain logged " + Trace.log + ", want ABCNcba");
         bad = bad + 1;
     }
     if (res.statusCode != 200 || res.bodyText() != "N") {
-        io.print("leg A the terminal answered " + res.statusCode.toString()
+        io.printLine("leg A the terminal answered " + res.statusCode.toString()
             + " body=" + res.bodyText());
         bad = bad + 1;
     }
@@ -380,11 +380,11 @@ int legBaseDefaultAdvances() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/");
     if (Trace.log != "ABCNcba") {
-        io.print("leg B the chain logged " + Trace.log + ", want ABCNcba");
+        io.printLine("leg B the chain logged " + Trace.log + ", want ABCNcba");
         bad = bad + 1;
     }
     if (res.statusCode != 200 || res.bodyText() != "N") {
-        io.print("leg B the terminal answered " + res.statusCode.toString()
+        io.printLine("leg B the terminal answered " + res.statusCode.toString()
             + " body=" + res.bodyText());
         bad = bad + 1;
     }
@@ -405,16 +405,16 @@ int legShortCircuit() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/");
     if (res.statusCode != 401 || res.bodyText() != "missing key") {
-        io.print("leg C the short circuit answered " + res.statusCode.toString()
+        io.printLine("leg C the short circuit answered " + res.statusCode.toString()
             + " body=" + res.bodyText());
         bad = bad + 1;
     }
     if (Trace.downstream != 0) {
-        io.print("leg C " + Trace.downstream.toString() + " entries below the guard ran");
+        io.printLine("leg C " + Trace.downstream.toString() + " entries below the guard ran");
         bad = bad + 1;
     }
     if (res.headers.has("X-Post")) {
-        io.print("leg C the response carries X-Post, so a return trip happened");
+        io.printLine("leg C the response carries X-Post, so a return trip happened");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -433,15 +433,15 @@ int legDoubleNext() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/");
     if (res.statusCode != 500) {
-        io.print("leg D the double next() answered " + res.statusCode.toString());
+        io.printLine("leg D the double next() answered " + res.statusCode.toString());
         bad = bad + 1;
     }
     if (res.bodyText() != "web.RequestContext.next: called more than once.") {
-        io.print("leg D the body was " + res.bodyText());
+        io.printLine("leg D the body was " + res.bodyText());
         bad = bad + 1;
     }
     if (Trace.downstream != 1) {
-        io.print("leg D the downstream entry ran " + Trace.downstream.toString() + " times, want 1");
+        io.printLine("leg D the downstream entry ran " + Trace.downstream.toString() + " times, want 1");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -463,20 +463,20 @@ int legHttpExceptionPassesThrough() {
     http.HttpResponse res = http.client.get(base + "/");
     if (res.statusCode != 413 || res.reasonPhrase != "Content Too Large"
             || res.bodyText() != "too large here") {
-        io.print("leg E the exception answered " + res.statusCode.toString() + " "
+        io.printLine("leg E the exception answered " + res.statusCode.toString() + " "
             + res.reasonPhrase + " body=" + res.bodyText());
         bad = bad + 1;
     }
     if (res.headers.get("Content-Type") != "text/plain; charset=utf-8") {
-        io.print("leg E the content type was " + res.headers.get("Content-Type"));
+        io.printLine("leg E the content type was " + res.headers.get("Content-Type"));
         bad = bad + 1;
     }
     if (res.headers.has("X-Half")) {
-        io.print("leg E the rebuilt response kept the header written on the way in");
+        io.printLine("leg E the rebuilt response kept the header written on the way in");
         bad = bad + 1;
     }
     if (Trace.onErrorCalls != 0 || res.headers.has("X-OnError")) {
-        io.print("leg E onError ran on the HttpException path");
+        io.printLine("leg E onError ran on the HttpException path");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -497,12 +497,12 @@ int legUnlistedStatus() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/");
     if (res.statusCode != 418 || res.reasonPhrase != "Error" || res.bodyText() != "teapot") {
-        io.print("leg F the exception answered " + res.statusCode.toString() + " "
+        io.printLine("leg F the exception answered " + res.statusCode.toString() + " "
             + res.reasonPhrase + " body=" + res.bodyText());
         bad = bad + 1;
     }
     if (Trace.onErrorCalls != 0) {
-        io.print("leg F onError ran on the HttpException path");
+        io.printLine("leg F onError ran on the HttpException path");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -517,7 +517,7 @@ int legUnlistedStatus() {
     http.HttpResponse zeroRes = http.client.get(zeroBase + "/");
     if (zeroRes.statusCode != 500 || zeroRes.reasonPhrase != "Internal Server Error"
             || zeroRes.bodyText() != "statusless") {
-        io.print("leg F the statusless exception answered " + zeroRes.statusCode.toString()
+        io.printLine("leg F the statusless exception answered " + zeroRes.statusCode.toString()
             + " " + zeroRes.reasonPhrase + " body=" + zeroRes.bodyText());
         bad = bad + 1;
     }
@@ -538,23 +538,23 @@ int legOtherException() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/");
     if (res.statusCode != 500 || res.reasonPhrase != "Internal Server Error") {
-        io.print("leg G the exception answered " + res.statusCode.toString() + " " + res.reasonPhrase);
+        io.printLine("leg G the exception answered " + res.statusCode.toString() + " " + res.reasonPhrase);
         bad = bad + 1;
     }
     if (res.bodyText() != "internal error" || res.bodyText().indexOf("boom") >= 0) {
-        io.print("leg G the body was " + res.bodyText());
+        io.printLine("leg G the body was " + res.bodyText());
         bad = bad + 1;
     }
     if (Trace.onErrorCalls != 1) {
-        io.print("leg G onError ran " + Trace.onErrorCalls.toString() + " times, want 1");
+        io.printLine("leg G onError ran " + Trace.onErrorCalls.toString() + " times, want 1");
         bad = bad + 1;
     }
     if (res.headers.get("X-OnError") != "1") {
-        io.print("leg G the wire says X-OnError=" + res.headers.get("X-OnError") + ", want 1");
+        io.printLine("leg G the wire says X-OnError=" + res.headers.get("X-OnError") + ", want 1");
         bad = bad + 1;
     }
     if (res.headers.get("X-Exc-Msg") != "boom-secret-detail") {
-        io.print("leg G onError saw " + res.headers.get("X-Exc-Msg") + ", want boom-secret-detail");
+        io.printLine("leg G onError saw " + res.headers.get("X-Exc-Msg") + ", want boom-secret-detail");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -574,11 +574,11 @@ int legPerRequestState() {
     http.HttpResponse first = http.client.get(base + "/");
     http.HttpResponse second = http.client.get(base + "/");
     if (first.headers.get("X-Hits") != "1") {
-        io.print("leg H the first request counted " + first.headers.get("X-Hits") + ", want 1");
+        io.printLine("leg H the first request counted " + first.headers.get("X-Hits") + ", want 1");
         bad = bad + 1;
     }
     if (second.headers.get("X-Hits") != "1") {
-        io.print("leg H the second request counted " + second.headers.get("X-Hits") + ", want 1");
+        io.printLine("leg H the second request counted " + second.headers.get("X-Hits") + ", want 1");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -597,11 +597,11 @@ int legAccessors() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/probe");
     if (res.headers.get("X-Probe") != "0") {
-        io.print("leg I the accessor probe failed checks summing to " + res.headers.get("X-Probe"));
+        io.printLine("leg I the accessor probe failed checks summing to " + res.headers.get("X-Probe"));
         bad = bad + 1;
     }
     if (res.statusCode != 200) {
-        io.print("leg I the probe request answered " + res.statusCode.toString());
+        io.printLine("leg I the probe request answered " + res.statusCode.toString());
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -624,7 +624,7 @@ int legResponseHelpers() {
     if (textRes.statusCode != 200 || textRes.reasonPhrase != "OK"
             || textRes.headers.get("Content-Type") != "text/plain; charset=utf-8"
             || textRes.bodyText() != "hi") {
-        io.print("leg J text answered " + textRes.statusCode.toString() + " " + textRes.reasonPhrase
+        io.printLine("leg J text answered " + textRes.statusCode.toString() + " " + textRes.reasonPhrase
             + " ct=" + textRes.headers.get("Content-Type") + " body=" + textRes.bodyText());
         bad = bad + 1;
     }
@@ -632,7 +632,7 @@ int legResponseHelpers() {
     http.HttpResponse htmlRes = getNoRedirect(cli, base + "/html");
     if (htmlRes.statusCode != 200 || htmlRes.headers.get("Content-Type") != "text/html; charset=utf-8"
             || htmlRes.bodyText() != "<p>") {
-        io.print("leg J html answered " + htmlRes.statusCode.toString()
+        io.printLine("leg J html answered " + htmlRes.statusCode.toString()
             + " ct=" + htmlRes.headers.get("Content-Type") + " body=" + htmlRes.bodyText());
         bad = bad + 1;
     }
@@ -641,7 +641,7 @@ int legResponseHelpers() {
     if (jsonRes.statusCode != 201 || jsonRes.reasonPhrase != "Created"
             || jsonRes.headers.get("Content-Type") != "application/json"
             || jsonRes.bodyText() != "{\"k\":\"v\"}") {
-        io.print("leg J json answered " + jsonRes.statusCode.toString() + " " + jsonRes.reasonPhrase
+        io.printLine("leg J json answered " + jsonRes.statusCode.toString() + " " + jsonRes.reasonPhrase
             + " ct=" + jsonRes.headers.get("Content-Type") + " body=" + jsonRes.bodyText());
         bad = bad + 1;
     }
@@ -652,7 +652,7 @@ int legResponseHelpers() {
             || bytesRes.bodyText() != "x") {
         int byteLen = -1;
         if (bytesRes.body != null) { byteLen = bytesRes.body.length(); }
-        io.print("leg J bytes answered " + bytesRes.statusCode.toString()
+        io.printLine("leg J bytes answered " + bytesRes.statusCode.toString()
             + " ct=" + bytesRes.headers.get("Content-Type") + " len=" + byteLen.toString());
         bad = bad + 1;
     }
@@ -660,7 +660,7 @@ int legResponseHelpers() {
     http.HttpResponse foundRes = getNoRedirect(cli, base + "/r302");
     if (foundRes.statusCode != 302 || foundRes.reasonPhrase != "Found"
             || foundRes.headers.get("Location") != "/x") {
-        io.print("leg J redirect answered " + foundRes.statusCode.toString() + " "
+        io.printLine("leg J redirect answered " + foundRes.statusCode.toString() + " "
             + foundRes.reasonPhrase + " location=" + foundRes.headers.get("Location"));
         bad = bad + 1;
     }
@@ -668,7 +668,7 @@ int legResponseHelpers() {
     http.HttpResponse movedRes = getNoRedirect(cli, base + "/r301");
     if (movedRes.statusCode != 301 || movedRes.reasonPhrase != "Moved Permanently"
             || movedRes.headers.get("Location") != "/x") {
-        io.print("leg J redirect(301) answered " + movedRes.statusCode.toString() + " "
+        io.printLine("leg J redirect(301) answered " + movedRes.statusCode.toString() + " "
             + movedRes.reasonPhrase + " location=" + movedRes.headers.get("Location"));
         bad = bad + 1;
     }
@@ -678,7 +678,7 @@ int legResponseHelpers() {
             || (emptyRes.body != null && emptyRes.body.length() != 0)) {
         int emptyLen = -1;
         if (emptyRes.body != null) { emptyLen = emptyRes.body.length(); }
-        io.print("leg J noContent answered " + emptyRes.statusCode.toString() + " "
+        io.printLine("leg J noContent answered " + emptyRes.statusCode.toString() + " "
             + emptyRes.reasonPhrase + " len=" + emptyLen.toString());
         bad = bad + 1;
     }
@@ -703,39 +703,39 @@ int legCookies() {
     http.HttpResponse written = http.client.get(base + "/write");
     List<string> lines = written.headers.getAll("Set-Cookie");
     if (lines.length() != 3) {
-        io.print("leg K the response carries " + lines.length().toString()
+        io.printLine("leg K the response carries " + lines.length().toString()
             + " Set-Cookie lines, want 3");
         bad = bad + 1;
     } else {
         if (lines[0] != "a=1; Path=/; HttpOnly; SameSite=Lax") {
-            io.print("leg K the default cookie is " + lines[0]);
+            io.printLine("leg K the default cookie is " + lines[0]);
             bad = bad + 1;
         }
         if (lines[1] != "b=2; Path=/app; Max-Age=60; HttpOnly; Secure; SameSite=Strict") {
-            io.print("leg K the full cookie is " + lines[1]);
+            io.printLine("leg K the full cookie is " + lines[1]);
             bad = bad + 1;
         }
         if (lines[2] != "c=3; Path=/; Max-Age=0; SameSite=None") {
-            io.print("leg K the expired cookie is " + lines[2]);
+            io.printLine("leg K the expired cookie is " + lines[2]);
             bad = bad + 1;
         }
     }
 
     http.HttpResponse read = getWithCookie(base + "/read", "a=1; a=2; junk; b=x");
     if (read.headers.get("X-C1") != "1") {
-        io.print("leg K cookie(a) read " + read.headers.get("X-C1") + ", want the first value 1");
+        io.printLine("leg K cookie(a) read " + read.headers.get("X-C1") + ", want the first value 1");
         bad = bad + 1;
     }
     if (read.headers.get("X-C2") != "") {
-        io.print("leg K cookie(nope) read " + read.headers.get("X-C2") + ", want empty");
+        io.printLine("leg K cookie(nope) read " + read.headers.get("X-C2") + ", want empty");
         bad = bad + 1;
     }
     if (read.headers.get("X-C3") != "x") {
-        io.print("leg K cookie(b) read " + read.headers.get("X-C3") + ", want x");
+        io.printLine("leg K cookie(b) read " + read.headers.get("X-C3") + ", want x");
         bad = bad + 1;
     }
     if (read.headers.get("X-C4") != "") {
-        io.print("leg K cookie(junk) read " + read.headers.get("X-C4")
+        io.printLine("leg K cookie(junk) read " + read.headers.get("X-C4")
             + ", want empty for a segment with no =");
         bad = bad + 1;
     }
@@ -751,12 +751,12 @@ int legFacadeForwards() {
     app.use(Terminal());
     app.listen("127.0.0.1", 0);
     if (app.drain(5000) != 0) {
-        io.print("leg L the idle facade drained a residual");
+        io.printLine("leg L the idle facade drained a residual");
         bad = bad + 1;
     }
     app.close();
     if (app.server().isServing()) {
-        io.print("leg L the facade server is still serving after close()");
+        io.printLine("leg L the facade server is still serving after close()");
         bad = bad + 1;
     }
     return bad;
@@ -776,7 +776,7 @@ int legLateRegistration() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/first");
     if (res.statusCode != 401 || res.bodyText() != "missing key") {
-        io.print("leg M the blocked path did not short-circuit: " + res.statusCode.toString()
+        io.printLine("leg M the blocked path did not short-circuit: " + res.statusCode.toString()
             + " body=" + res.bodyText());
         bad = bad + 1;
     }
@@ -785,7 +785,7 @@ int legLateRegistration() {
     app.get("/open", countedDownstream);
     res = http.client.get(base + "/open");
     if (res.statusCode != 200 || res.bodyText() != "done" || Trace.downstream != 1) {
-        io.print("leg M the late route was not served: " + res.statusCode.toString()
+        io.printLine("leg M the late route was not served: " + res.statusCode.toString()
             + " body=" + res.bodyText() + " downstream=" + Trace.downstream.toString());
         bad = bad + 1;
     }
@@ -800,7 +800,7 @@ int legLateRegistration() {
         whyFunc = "no exception";
     }
     if (!threwFunc || !whyFunc.startsWith("web.app.App.use: ")) {
-        io.print("leg M a late use(func) must be refused under web.app.App.use, got " + whyFunc);
+        io.printLine("leg M a late use(func) must be refused under web.app.App.use, got " + whyFunc);
         bad = bad + 1;
     }
     bool threwInstance = false;
@@ -812,7 +812,7 @@ int legLateRegistration() {
         whyInstance = "no exception";
     }
     if (!threwInstance || !whyInstance.startsWith("web.app.App.use: ")) {
-        io.print("leg M a late use(Middleware) must be refused under web.app.App.use, got "
+        io.printLine("leg M a late use(Middleware) must be refused under web.app.App.use, got "
             + whyInstance);
         bad = bad + 1;
     }
@@ -826,7 +826,7 @@ int legLateRegistration() {
         app.setNotFound(countedDownstream);
     } catch (Exception ex) { threwConfig = true; whyConfig = ex.message; }
     if (threwConfig) {
-        io.print("leg M late configuration must be accepted, got " + whyConfig);
+        io.printLine("leg M late configuration must be accepted, got " + whyConfig);
         bad = bad + 1;
     }
 
@@ -836,13 +836,13 @@ int legLateRegistration() {
     // old shape, and both requests below would look like an app nobody configured.
     res = http.client.get(base + "/gone");
     if (res.statusCode != 200 || res.bodyText() != "done" || Trace.downstream != 2) {
-        io.print("leg M the late not-found hook did not answer: " + res.statusCode.toString()
+        io.printLine("leg M the late not-found hook did not answer: " + res.statusCode.toString()
             + " body=" + res.bodyText() + " downstream=" + Trace.downstream.toString());
         bad = bad + 1;
     }
     res = http.client.get(base + "/boom");
     if (res.statusCode != 500 || Trace.onErrorCalls != 1 || res.headers.get("X-OnError") != "1") {
-        io.print("leg M the late onError hook did not run: " + res.statusCode.toString()
+        io.printLine("leg M the late onError hook did not run: " + res.statusCode.toString()
             + " onErrorCalls=" + Trace.onErrorCalls.toString()
             + " X-OnError=" + res.headers.get("X-OnError"));
         bad = bad + 1;
@@ -867,18 +867,18 @@ int legStreamCancelledByErrorStage() {
     http.HttpResponse res = http.client.get(base + "/");
     if (res.statusCode != 500 || res.reasonPhrase != "Internal Server Error"
             || res.bodyText() != "internal error") {
-        io.print("leg N the rebuilt answer was " + res.statusCode.toString()
+        io.printLine("leg N the rebuilt answer was " + res.statusCode.toString()
             + " " + res.reasonPhrase + " body=" + res.bodyText());
         bad = bad + 1;
     }
     if (res.headers.has("Transfer-Encoding")) {
-        io.print("leg N the rebuilt answer shipped as "
+        io.printLine("leg N the rebuilt answer shipped as "
             + res.headers.get("Transfer-Encoding") + ", not a plain body");
         bad = bad + 1;
     }
     Trace.producer.m_finished.recv();
     if (Trace.producer.canceled != 1) {
-        io.print("leg N the producer was not cancelled with ChannelClosedException");
+        io.printLine("leg N the producer was not cancelled with ChannelClosedException");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -901,23 +901,23 @@ int legSetCookieRejectsSmuggledValue() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/bad");
     if (res.statusCode != 500) {
-        io.print("leg O the smuggled cookie value answered " + res.statusCode.toString());
+        io.printLine("leg O the smuggled cookie value answered " + res.statusCode.toString());
         bad = bad + 1;
     }
     if (Trace.errorMsg != "web.RequestContext.setCookie: value contains an octet a cookie cannot carry.") {
-        io.print("leg O onError saw [" + Trace.errorMsg + "]");
+        io.printLine("leg O onError saw [" + Trace.errorMsg + "]");
         bad = bad + 1;
     }
     res = http.client.get(base + "/exotic");
     if (res.statusCode != 200) {
-        io.print("leg O the exotic cookie value was refused: " + res.statusCode.toString());
+        io.printLine("leg O the exotic cookie value was refused: " + res.statusCode.toString());
         bad = bad + 1;
     }
     List<string> setCookies = res.headers.getAll("Set-Cookie");
     if (setCookies.length() != 2
             || setCookies.get(0) != "k=!#$%&'()*+-.0123456789:<=>?@AZ[]^_`az{|}~; Path=/; HttpOnly; SameSite=Lax"
             || setCookies.get(1) != "q=\"quoted\"; Path=/; HttpOnly; SameSite=Lax") {
-        io.print("leg O the legal cookie lines did not ship as written: "
+        io.printLine("leg O the legal cookie lines did not ship as written: "
             + setCookies.length().toString() + " lines");
         bad = bad + 1;
     }

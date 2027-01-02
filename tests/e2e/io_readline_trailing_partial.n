@@ -5,6 +5,6 @@ int main() {
     if (io.readLine() != "abc") return 1;
     if (io.readLine() != "") return 2;
     if (io.hasInput()) return 3;
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

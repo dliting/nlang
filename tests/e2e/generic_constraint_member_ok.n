@@ -5,7 +5,7 @@ interface Pred {
     public int hit();
 }
 class Doc implements Pred {
-    public int hit() { return 7; }
+    public override int hit() { return 7; }
 }
 class Wrap<T: Pred> {
     public T f;
@@ -16,6 +16,6 @@ int main() {
     Wrap<Doc> w = Wrap<Doc>(Doc());
     int r = w.call(Doc());
     if (r != 7) { return 3; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

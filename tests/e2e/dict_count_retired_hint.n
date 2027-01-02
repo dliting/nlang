@@ -1,0 +1,7 @@
+// v0.16.30 retirement probe: Dict.count is retired with the size-verb
+// unification; the resolved instance receiver names the (class, member)
+// row, so the guidance replaces the generic not-found text.
+int main() {
+    Dict<int, int> d = {};
+    return d.count();
+}

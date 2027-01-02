@@ -26,7 +26,8 @@ def normalized_path(path):
 
 def write_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding='utf-8', newline='\n')
+    with path.open('w', encoding='utf-8', newline='\n') as stream:
+        stream.write(text)
 
 
 def write_project(root, name, sources, natives=()):
@@ -128,7 +129,7 @@ def test_artifact_surface(ncc, nvm, root):
         'int main() {\n'
         '    int answer = core.base() + pkg.sub.child() + api.total();\n'
         '    if (answer != 23) { return 9; }\n'
-        '    io.print(answer);\n'
+        '    io.printLine(answer);\n'
         '    return 0;\n'
         '}\n')
     app_package = root / 'surface' / 'output' / 'surface_app.npkg'
@@ -167,7 +168,7 @@ def test_source_precedes_earlier_artifact(ncc, nvm, root):
         'int main() {\n'
         '    string answer = choice.value();\n'
         '    if (answer != "source") { return 9; }\n'
-        '    io.print(answer);\n'
+        '    io.printLine(answer);\n'
         '    return 0;\n'
         '}\n')
     app_package = root / 'dual_order' / 'output' / 'dual_order_app.npkg'
@@ -195,7 +196,7 @@ def test_source_artifact_parity(ncc, nvm, root):
         'parity_app',
         'import io;\n'
         'import parity;\n'
-        'int main() { io.print(parity.value()); return 0; }\n')
+        'int main() { io.printLine(parity.value()); return 0; }\n')
     source_app = root / 'parity' / 'output' / 'source_app.npkg'
     artifact_app = root / 'parity' / 'output' / 'artifact_app.npkg'
     build_package(ncc, good_project, source_app, [source_dir])
@@ -252,7 +253,7 @@ def test_first_artifact_directory_wins(ncc, nvm, root):
         'int main() {\n'
         '    int answer = choice.value();\n'
         '    if (answer != 31) { return 9; }\n'
-        '    io.print(answer);\n'
+        '    io.printLine(answer);\n'
         '    return 0;\n'
         '}\n')
     app_package = root / 'directory_order' / 'output' / 'app.npkg'
@@ -267,15 +268,21 @@ def test_native_member_cache(ncc, nvm, pkgprobe_dll, root):
     case_root = root / 'native_member_cache'
 
     # Library: pkgprobe declares the natives, plain is a plain NLang
-    # unit, and the DLL rides the archive as a native member. The
-    # directory copy of the DLL is deleted after packing, so every run
-    # below must find the cache copy — no loose neighbor can answer.
+    # unit, and the probe library rides the archive as a native member.
+    # The member keeps the host spelling the loader resolves
+    # (nlang_pkgprobe.dll on Windows, libnlang_pkgprobe.so on POSIX —
+    # the hardcoded .dll name once shipped a member no POSIX loader
+    # could ever find, and the run silently answered from the build
+    # tree's copy instead). The directory copy is deleted after
+    # packing, so every run below must find the cache copy — no loose
+    # neighbor can answer.
+    probe_name = pkgprobe_dll.name
     library_root = case_root / 'library'
     write_text(
         library_root / 'pkgprobe.n',
         '// Declarations for the package-native probe; the bodies live\n'
-        '// in nlang_pkgprobe.dll, which this package ships as a native\n'
-        '// archive member.\n'
+        '// in the probe library file, which this package ships as a\n'
+        '// native archive member.\n'
         'native int value();\n'
         'native string where();\n')
     write_text(
@@ -283,14 +290,14 @@ def test_native_member_cache(ncc, nvm, pkgprobe_dll, root):
         'int triple(int x) {\n'
         '    return x * 3;\n'
         '}\n')
-    shutil.copy(pkgprobe_dll, library_root / 'nlang_pkgprobe.dll')
+    shutil.copy(pkgprobe_dll, library_root / probe_name)
     library_project = write_project(
         library_root, 'probelib', ['pkgprobe.n', 'plain.n'],
-        ['nlang_pkgprobe.dll'])
+        [probe_name])
     package_dir = case_root / 'packages'
     library_package = package_dir / 'probelib.npkg'
     build_package(ncc, library_project, library_package)
-    (library_root / 'nlang_pkgprobe.dll').unlink()
+    (library_root / probe_name).unlink()
 
     marks_root = case_root / 'marks'
     runs_root = case_root / 'runs'
@@ -317,8 +324,8 @@ def test_native_member_cache(ncc, nvm, pkgprobe_dll, root):
         'import io;\n'
         'import pkgprobe;\n'
         'int main() {\n'
-        '    io.print(pkgprobe.value());\n'
-        '    io.print(pkgprobe.where());\n'
+        '    io.printLine(pkgprobe.value());\n'
+        '    io.printLine(pkgprobe.where());\n'
         '    return 0;\n'
         '}\n')
     caller_package = case_root / 'output' / 'probe_caller.npkg'
@@ -333,13 +340,13 @@ def test_native_member_cache(ncc, nvm, pkgprobe_dll, root):
             f'native call through the cache printed {result.stdout!r}, '
             'expected 7341 then a path')
     if (not lines[1].replace('\\', '/').startswith(cache_text + '/')
-            or Path(lines[1]).name != 'nlang_pkgprobe.dll'):
+            or Path(lines[1]).name != probe_name):
         raise CorpusFailure(
             f'where() answered outside the package cache: {lines[1]!r}')
     if not (marks_root / 'attach_caller.mark').exists():
         raise CorpusFailure(
-            'attach mark missing: the probe DLL never mapped into the '
-            'calling process')
+            'attach mark missing: the probe library never mapped into '
+            'the calling process')
 
     # Arm two — extracted, not loaded: this program imports only the
     # plain unit, so the package's native declarations never enter the
@@ -350,7 +357,7 @@ def test_native_member_cache(ncc, nvm, pkgprobe_dll, root):
         case_root / 'app_plain', 'probe_plain',
         'import io;\n'
         'import plain;\n'
-        'int main() { io.print(plain.triple(3)); return 0; }\n')
+        'int main() { io.printLine(plain.triple(3)); return 0; }\n')
     plain_package = case_root / 'output' / 'probe_plain.npkg'
     build_package(ncc, plain_app, plain_package, [package_dir])
     cache_plain = runs_root / 'cache_plain'
@@ -362,9 +369,9 @@ def test_native_member_cache(ncc, nvm, pkgprobe_dll, root):
             'expected 9')
     if mark_plain.exists():
         raise CorpusFailure(
-            'attach mark present: the probe DLL mapped in although its '
-            'declarations are outside the closure')
-    if not list(cache_plain.glob('*/nlang_pkgprobe.dll')):
+            'attach mark present: the probe library mapped in although '
+            'its declarations are outside the closure')
+    if not list(cache_plain.glob(f'*/{probe_name}')):
         raise CorpusFailure(
             'cache copy missing: opening the package must extract its '
             'native members even when no arm of the program loads them')
@@ -372,7 +379,7 @@ def test_native_member_cache(ncc, nvm, pkgprobe_dll, root):
     # Arm three — re-extraction on corruption: a corrupted cache copy
     # must not survive; the next open re-extracts it and the run
     # behaves as if nothing happened.
-    cached = list(cache_caller.glob('*/nlang_pkgprobe.dll'))
+    cached = list(cache_caller.glob(f'*/{probe_name}'))
     if len(cached) != 1:
         raise CorpusFailure(
             f'expected exactly one cached probe copy, found {len(cached)}')

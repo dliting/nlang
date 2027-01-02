@@ -84,13 +84,6 @@ void StatementResolveAccessor::CheckFunctionParamCeiling(SnFunction &sn)
 //concept (const class/struct). Before this contract the public spelling
 //compiled and ran; the bare top-level spelling died in the parser with
 //a generic syntax error (now named by the grammar's TopItem arms).
-void StatementResolveAccessor::CheckFunctionModifierContract(SnFunction &sn)
-{
-	if (sn.ContainFlags(NF_Const)) {
-		m_Env.Log(CLL_Error, sn.Location(),
-			"const is not allowed on functions; declare it without const.");
-	}
-}
 
 //Per-formal gates of a native declaration: & parameters need a callee
 //frame the host ABI does not give them (each argument is one value
@@ -146,6 +139,11 @@ void StatementResolveAccessor::ResolveFunctionFormals(SnFunction &sn,
 {
 	for (size_t i = 0; i < formals.size(); ++i) {
 		auto *param = formals[i];
+		if (param->ContainFlags(NF_Override))
+			m_Env.Log(CLL_Error, param->Location(),
+				"The parameter \"%s\" cannot be 'override': only an "
+				"instance method overrides.",
+				param->Name().c_str());
 		//v0.13.9 phase 4: the out spelling is retired — one named
 		//migration diagnostic at the single declaration throat, for
 		//every context (free, class, interface, enum, native, virtual).
@@ -293,8 +291,9 @@ SnLocalVar *StatementResolveAccessor::CreateLocalDescriptor(
 		? pSizedArrayField : pTypeField;
 	auto *pLocal = new SnLocalVar(decl.name, pDeclField, loc);
 	//v0.13.9 phase 3 Task 4: hand the descriptor back through the decl
-	//so codegen can read its NF_Promoted flag.
-	decl.pNode = pLocal;
+	//so codegen can read its NF_Promoted flag. reset hands ownership to
+	//the declarator; the paragraph map registration only borrows.
+	decl.pNode.reset(pLocal);
 	//0.9.0/0.10.7: bare [...] inference and member receivers key on
 	//the array flag — a head-array statement flags every
 	//declarator, a size payload flags only its own.

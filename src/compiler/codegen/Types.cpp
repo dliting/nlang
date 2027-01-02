@@ -11,6 +11,7 @@
 #include <nlang/compiler/SnExpressions.h>
 #include <nlang/compiler/SyntaxNodeConsts.h>
 #include "builder/ModuleRegistry.h"
+#include "builder/ExprResolverCastFit.hpp"
 #include <nlang/runtime/NodeConsts.h>
 #include <nlang/runtime/RnTypes.h>
 #include <nlang/runtime/StackDump.h>
@@ -145,7 +146,8 @@ void VmBackend::ExtractLiteralDefault(SnLiteralExpr* lit, DefaultValueDesc& dv) 
 
 //Unary-negation arm of ExtractDefaultValue: fold OP_Neg over an int or
 //float literal into dv. Any other shape leaves dv at its RTK_Void
-//default (other binary exprs are not supported in MVP).
+//default (ExtractDefaultValue's integer-constant arm covers the wider
+//fold surface afterwards).
 void VmBackend::ExtractNegatedLiteralDefault(SnBinaryExpr* bin,
                                              DefaultValueDesc& dv) {
     if (bin->Op() == SnBinaryExpr::OP_Neg
@@ -243,6 +245,42 @@ static void CoerceDefaultToDeclared(DefaultValueDesc& dv, uint8_t kind) {
     }
 }
 
+//v0.15.2: the integer-constant arm of ExtractDefaultValue — one fold
+//surface for enum member values, array sizes and constant-field
+//defaults. A fold failure (a call, a variable, division by zero,
+//overflow, a floating operand) leaves the RTK_Void sentinel, exactly
+//the pre-fold behavior.
+static void ExtractFoldedIntegerDefault(SnExpression* pExpr,
+                                        DefaultValueDesc& dv) {
+    ConstLiteralValue cv;
+    if (!TryGetConstantLiteral(pExpr, cv))
+        return;
+    switch (cv.kind) {
+    case NK_Int32:
+        dv.tag = RTK_Int32;
+        dv.intValue = static_cast<uint32_t>(static_cast<int32_t>(cv.i));
+        break;
+    case NK_Long:
+        dv.tag = RTK_Long;
+        dv.longValue = cv.i;
+        break;
+    case NK_ULong:
+        dv.tag = RTK_ULong;
+        dv.longValue = static_cast<int64_t>(cv.u);
+        break;
+    case NK_Float:
+        dv.tag = RTK_Float;
+        dv.floatValue = static_cast<float>(cv.d);
+        break;
+    case NK_Double:
+        dv.tag = RTK_Double;
+        dv.doubleValue = cv.d;
+        break;
+    default:
+        break;
+    }
+}
+
 DefaultValueDesc VmBackend::ExtractDefaultValue(SnExpression* pExpr,
                                                 uint8_t declaredKind) {
     DefaultValueDesc dv;  // tag defaults to RTK_Void
@@ -256,6 +294,10 @@ DefaultValueDesc VmBackend::ExtractDefaultValue(SnExpression* pExpr,
     //cross-module too (not just negative ints).
     } else if (pExpr->Kind() == NK_BinaryExpr) {
         ExtractNegatedLiteralDefault(static_cast<SnBinaryExpr*>(pExpr), dv);
+        //v0.15.2: an integer constant expression folds here too — the
+        //same evaluator enum member values and array sizes use.
+        if (dv.tag == RTK_Void)
+            ExtractFoldedIntegerDefault(pExpr, dv);
     }
     CoerceDefaultToDeclared(dv, declaredKind);
     return dv;

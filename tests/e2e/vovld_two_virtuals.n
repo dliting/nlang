@@ -1,4 +1,5 @@
-//0.9.7: both members virtual, different signatures — one slot, reject.
+//v0.14.32: two virtual methods with different signatures are two
+//slots; k(int) dispatches correctly.
 class D {
     public virtual int k(string s) { return 1; }
     public virtual int k(int x) { return 2; }

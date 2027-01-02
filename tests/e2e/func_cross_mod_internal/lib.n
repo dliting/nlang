@@ -9,7 +9,7 @@ class Counter {
 }
 
 class SubCounter : Counter {
-    public int tw(int x) { return x * 3; }
+    public override int tw(int x) { return x * 3; }
 }
 
 int dbl(int x) { return x * 2; }

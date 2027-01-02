@@ -4,5 +4,5 @@ enum Mode { One, Two }
 int main() {
     int One = 42;
     Mode m = Two;
-    return One + m - 1;   //42 + 1 - 1 = 42
+    return One + (m as int) - 1;   //42 + 1 - 1 = 42
 }

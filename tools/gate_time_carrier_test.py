@@ -85,6 +85,35 @@ def _write_records(path, lines):
                                   for n, c in lines), encoding="utf-8")
 
 
+def write_stub_runner(e2e, third=False):
+    """The leg's stub runner. The carrier asks the leg's OWN runner for
+    the default-resolution run set (E1: the runner owns the tour), so
+    the stub must SAY one: the families bundle required (a hollow one
+    raises, the real contract), the examples manifest optional, and
+    `third` adds a third pass -- the pin arm of the derivation case."""
+    text = (
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def default_tour():\n"
+        "    here = Path(__file__).resolve().parent\n"
+        "    families = sorted((here / 'families').glob('*.txt'))\n"
+        "    if not families:\n"
+        "        raise ValueError(\n"
+        "            'the main e2e manifest is the families bundle -- '\n"
+        "            'no *.txt files under ' + str(here / 'families'))\n"
+        "    tour = [('manifest.txt', [str(p) for p in families])]\n"
+        "    examples = here / 'examples_manifest.txt'\n"
+        "    if examples.is_file():\n"
+        "        tour.append(('examples_manifest.txt', [str(examples)]))\n"
+    )
+    if third:
+        text += ("    tour.append(('third_manifest.txt', "
+                 "[str(here / 'third_manifest.txt')]))\n")
+    text += "    return tour\n"
+    (e2e / "run_e2e_tests.py").write_text(text, encoding="utf-8")
+
+
 def _carrier(tmp):
     """A T2 round's leg records with the trees and manifests they read:
     three stub trees (plain, IDE-shaped and sanitizer-shaped
@@ -127,7 +156,7 @@ def _carrier(tmp):
             "".join(n + "\n" for n in names), encoding="utf-8")
     e2e = base / "e2e"
     e2e.mkdir()
-    (e2e / "run_e2e_tests.py").write_text("# stub\n", encoding="utf-8")
+    write_stub_runner(e2e)
     # The main manifest's one physical layout is the families bundle
     # (the default-resolution legs read it); the full-sweep leg takes
     # the batch's DERIVED single file through NLANG_E2E_MANIFEST, so
@@ -365,6 +394,43 @@ def test_check_carrier_families_bundle_pairs_by_logical_name():
               "got rc=%r out=%r" % (rc, out))
 
 
+def test_check_carrier_derives_the_run_set_from_the_legs_runner():
+    #E1 closed at the carrier too: the default-resolution run set is
+    #THE RUNNER'S to say. The fixture's stub runner grows a third pass
+    #(third_manifest.txt) and the table prices a scope row for it under
+    #the release leg's config -- with the carrier restating the
+    #composition (the old families-plus-examples hardcode) the third
+    #scope pairs nothing and the round goes red; asking the leg's own
+    #runner keeps every future tour change (a new pass, a renamed
+    #scope) in step with what the leg actually reads.
+    with tempfile.TemporaryDirectory() as tmp:
+        p = _carrier(tmp)
+        e2e = Path(p["e2e_script"]).parent
+        write_stub_runner(e2e, third=True)
+        (e2e / "third_manifest.txt").write_text("# third pass\n"
+                                                "third_pass_demo 0\n",
+                                                encoding="utf-8")
+        table = Path(p["table"])
+        table.write_text(
+            table.read_text(encoding="utf-8")
+            + "e2e-Release third_manifest.txt 10.00 1 e2e-runner-serial "
+            "- a third pass the runner reads, the carrier must too\n",
+            encoding="utf-8")
+        rc, out = _carrier_run(p)
+        check(rc == 0 and "GATE gate_time_check: PASS" in out,
+              "E1: a runner that reads a third pass must make the "
+              "carrier pair that pass's scope row, got rc=%r out=%r"
+              % (rc, out))
+        rc, out = _carrier_run(p, [kv for kv in p["lines"]
+                                   if kv[0] != "T2-release-e2e"])
+        check(rc == 1
+              and "CARRIER e2e-Release examples_manifest.txt:" in out
+              and "CARRIER e2e-Release third_manifest.txt:" in out,
+              "E1: dropping the release leg must leave all its priced "
+              "scope rows -- the runner's third pass included -- "
+              "unpaired, got rc=%r out=%r" % (rc, out))
+
+
 def run():
     test_check_carrier_pairs_every_guarded_row_with_its_config()
     test_check_carrier_refuses_mispaired_configs()
@@ -372,3 +438,4 @@ def run():
     test_check_carrier_tolerates_every_perf_roster_spelling()
     test_check_carrier_calibration_sentinels_need_no_leg()
     test_check_carrier_families_bundle_pairs_by_logical_name()
+    test_check_carrier_derives_the_run_set_from_the_legs_runner()

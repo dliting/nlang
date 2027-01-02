@@ -7,6 +7,6 @@ interface I {
     int f();
 }
 class C implements I {
-    public int f() { return 7; }
+    public override int f() { return 7; }
 }
 public I make() { return C(); }

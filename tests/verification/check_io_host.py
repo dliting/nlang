@@ -1,5 +1,5 @@
 """Exercise the conditional io.hasInput proof with real NVM deployment files."""
-from report_support import report_checks
+from report_support import copy_tool, report_checks
 import json
 from pathlib import Path
 import shutil
@@ -22,8 +22,7 @@ def main():
         ref.mkdir()
         root.mkdir()
         source = root / "probe.n"
-        library = base / native.name
-        shutil.copyfile(native, library)
+        library = copy_tool(native, base / native.name)
         for name, path in (("nvm", nvm), ("nlang_io", library),
                            ("io.n", stdlib / "io.n"), ("io.npkg", stdlib / "io.npkg")):
             shutil.copyfile(path, ref / name)
@@ -49,8 +48,8 @@ def main():
             assert any(c["status"] == status for c in report_checks(report)), report
             return report
 
-        check(SOURCE, "Unsupported", [])
-        check(SOURCE, "Unsupported", flags[:1])
+        check(SOURCE, "Unknown", [])
+        check(SOURCE, "Unknown", flags[:1])
         report = check(SOURCE, "Verified")
         event, = report["assumptions"]
         assert event["symbol"] == "io.hasInput" and event["model"] == "nvm-io-v1"
@@ -64,16 +63,16 @@ def main():
         assert len(check(twice.replace("saved == 7", "ready == second"), "Failed")["assumptions"]) == 2
         for nested in ("if (io.hasInput()) { return 1; }",
                        "bool both = io.hasInput() && io.hasInput();"):
-            check(SOURCE.replace(CALL, nested), "Unsupported")
+            check(SOURCE.replace(CALL, nested), "Unknown")
         # Without any receiver fields the generic invocation path must still reject natives.
         plain = """import io;
 @ensures(result == 0)
 int query() { if (io.hasInput()) { return 0; } return 0; }
 """
-        blocked = check(plain, "Unsupported")
+        blocked = check(plain, "Unknown")
         assert any("direct call to a local function" in c["message"] for c in report_checks(blocked)), blocked
         shadow = SOURCE.replace("import io;", "native bool hasInput();").replace("io.hasInput", "hasInput")
-        check(shadow, "Unsupported")
+        check(shadow, "Unknown")
         other = root / "io.n"
         other.write_text("native bool hasInput();", encoding="utf8")
         check(SOURCE, "Error", [*flags, "--dependency", other])
@@ -81,17 +80,18 @@ int query() { if (io.hasInput()) { return 0; } return 0; }
         check(SOURCE.replace(CALL, "bool ready; ready = io.hasInput();"), "Verified")
         alias = SOURCE.replace(CALL, "Sample other = this; " + CALL + " int observed = other.value;")
         check(alias.replace("saved == 7", "observed == 7"), "Failed")
-        check(SOURCE.replace(CALL, "while (false) { io.hasInput(); }"), "Unsupported")
-        check(SOURCE.replace(CALL, "try { io.hasInput(); } finally { value = 1; }"), "Unsupported")
+        check(SOURCE.replace(CALL, "while (false) { io.hasInput(); }"), "Unknown")
+        check(SOURCE.replace(CALL, "try { io.hasInput(); } finally { value = 1; }"), "Unknown")
         # Isolate the compiler's stdlib search without touching the installed tree.
         isolated = base / "isolated"
         local = isolated / "stdlib"
         local.mkdir(parents=True)
-        shutil.copyfile(ncc, isolated / ncc.name)
+        isolated_compiler = copy_tool(ncc, isolated / ncc.name)
+
         for name in ("io.n", "io.npkg"):
             shutil.copyfile(stdlib / name, local / name)
         (local / "io.ncu").touch()
-        rejected = check(SOURCE, "Error", compiler=isolated / ncc.name)
+        rejected = check(SOURCE, "Error", compiler=isolated_compiler)
         assert "io.ncu" in report_checks(rejected)[0]["message"]
         for bad in (flags[1:], flags[:-2], [*flags, "--strict"], [*flags, "--policy", "p.xml"]):
             check(SOURCE, "Error", bad)

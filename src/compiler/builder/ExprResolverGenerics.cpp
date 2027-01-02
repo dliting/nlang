@@ -30,17 +30,17 @@ namespace nlang
 //the same split GenericInstanceRegistry keeps with
 //GetDeclaredGenericClassDecl.
 
+SyntheticBuiltinRegistry::SyntheticBuiltinRegistry() = default;
+
 SyntheticBuiltinRegistry::~SyntheticBuiltinRegistry()
 {
-	//The registry owns every node it created. The synthetic decls are
-	//detached from any tree, so nothing else frees them.
-	for (auto* pDecl : m_created)
-		delete pDecl;
+	//v0.16.27: m_created holds unique_ptr — the entries release with
+	//the vector itself; the hand-delete loop is gone.
 }
 
 void SyntheticBuiltinRegistry::Own(SnClassDecl* pDecl)
 {
-	m_created.push_back(pDecl);
+	m_created.emplace_back(pDecl);
 }
 
 SnClassDecl* SyntheticBuiltinRegistry::FindGeneric(

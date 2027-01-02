@@ -362,7 +362,17 @@ void VmExecutor::OpPrimToStr(BytecodeReader& r, uint8_t* pResult)
 {
     //K8: lock-free — registry formatting plus a self-locking creation;
     //the raise below runs with no domain held.
-    int i = ScalarPrimIndexOfRtk(r.ReadByte());
+    const uint8_t kind = r.ReadByte();
+    if (kind == RTK_Struct)
+    {
+        int32_t structHeapIdx = 0;
+        std::memcpy(&structHeapIdx, pResult, sizeof(structHeapIdx));
+        std::string structText = RenderStructValue(structHeapIdx, 0);
+        int32_t structHandle = CreateNewString(std::move(structText));
+        std::memcpy(pResult, &structHandle, sizeof(structHandle));
+        return;
+    }
+    int i = ScalarPrimIndexOfRtk(kind);
     if (i < 0)
         RaiseNlangException(m_exceptionClassIdx,
             "NLang VM: to-string on unsupported kind");

@@ -30,7 +30,7 @@ int main() {
         Object z = ob as Box<Color>;
         acc = acc + 16;            // direct binding edge too
     } catch (InvalidCastException e) { acc = acc + 32; }
-    if (acc == 1 + 8 + 16) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 8 + 16) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

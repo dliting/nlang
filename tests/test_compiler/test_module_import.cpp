@@ -37,7 +37,9 @@ on every merged TU member (top-level and container members).
 #include "VmExecutor.h"
 #include <cstdio>
 #include <cstdint>
+#ifndef Q_MOC_RUN
 #include <filesystem>
+#endif
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -4448,7 +4450,7 @@ private slots:
             const char* szNs;
             const char* szCall;
         } cases[] = {
-            {"io", "io.print(\"x\")"},
+            {"io", "io.printLine(\"x\")"},
             {"math", "math.sqrt(4.0)"},
             {"fs", "fs.exists(\"a\")"},
         };
@@ -4487,7 +4489,7 @@ private slots:
             "import math;\n"
             "int main()\n"
             "{\n"
-            "    io.print(\"x\");\n"
+            "    io.printLine(\"x\");\n"
             "    if (math.sqrt(4.0) != 2.0) { return 7; }\n"
             "    return 0;\n"
             "}\n"});
@@ -4495,7 +4497,7 @@ private slots:
             "imported builtin package must build and run").c_str());
         QVERIFY2(run.runtimeError.empty(), "execution must be clean");
         QVERIFY2(run.exitValue == 0,
-            "io.print must run and math.sqrt(4.0) must equal 2.0");
+            "io.printLine must run and math.sqrt(4.0) must equal 2.0");
     }
 
     //--- Task 8: owner-aware duplicate check (spec section 3.2) --------
@@ -4652,7 +4654,7 @@ private slots:
         QCOMPARE(reg.PackageOf(rootView), std::string());
         QCOMPARE(reg.QualifiedName(rootView), rootView.Name());
 
-        //(c) D12 anchor: a stdlib member keeps today's key. `io.print`
+        //(c) D12 anchor: a stdlib member keeps today's key. `io.printLine`
         //    sits on the root (the shell syntax is gone; the unit root is
         //    the only container) and its owner tag is the unit whose path
         //    is "io" -- same string as the pre-Task-5 shell spelling, so
@@ -4668,16 +4670,16 @@ private slots:
         //    (a)/(b)/(d) views point into.
         GateProjectOptions ioOpts;
         ioOpts.szMainBody = "import io;\n"
-                            "int main() { io.print(1); return 0; }\n";
+                            "int main() { io.printLine(1); return 0; }\n";
         auto ioRes = buildGateProject(ioOpts);
         QVERIFY2(ioRes.ok, "gate project importing stdlib io must build");
         const ModuleRegistry& ioReg = ioRes.builder->Registry();
         const SnNamespace& ioRoot = ioRes.builder->TreeRootView();
         const SnField* pPrint = findMember(
-            ioRoot.Members(), NK_Function, "print");
-        QVERIFY2(pPrint != nullptr, "io.print must be indexed on the root");
+            ioRoot.Members(), NK_Function, "printLine");
+        QVERIFY2(pPrint != nullptr, "io.printLine must be indexed on the root");
         QCOMPARE(ioReg.PackageOf(*pPrint), std::string("io"));
-        QCOMPARE(ioReg.QualifiedName(*pPrint), std::string("io.print"));
+        QCOMPARE(ioReg.QualifiedName(*pPrint), std::string("io.printLine"));
     }
 
     //Phase 5 §3: two project units sharing a LAST path segment (utils/helper.n
@@ -4906,22 +4908,24 @@ private slots:
         QCOMPARE(outcome.units.size(), size_t(1));
 
         //Create the consumer stubs over a fresh runtime tree (the same
-        //path ModuleBuilderImports takes for an imported .ncu). The
-        //global tree is required, not a local one: the scalar
+        //path ModuleBuilderImports takes for an imported .ncu).
+        //v0.16.29 stack form (design §1.3): the consumer stubs live in
+        //a LOCAL tree under a CurrentTreeGuard; the scalar
         //pre-binding inside SynthTypeExprFromDesc resolves through
-        //TheAST().FindNode (SnBuiltinDataType::InstanceOf), and
-        //compile()'s ModuleBuilder destructor clears the global tree
-        //— a local tree would create unbound scalar field types.
+        //the current tree, so a guarded local tree gives bound scalar
+        //field types (the old comment's singleton reasons died with
+        //the singleton).
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(outcome.units[0]);
 
         const SnField* pVec =
-            findMember(TheAST().Root()->Members(), NK_StructDecl, "Vec");
+            findMember(tree.Root()->Members(), NK_StructDecl, "Vec");
         QVERIFY2(pVec != nullptr, "Vec stub must reach the consumer root");
         QVERIFY(pVec->ContainFlags(NF_Imported));
         const auto& vec = static_cast<const SnStructDecl&>(*pVec);
@@ -4972,17 +4976,18 @@ private slots:
         QVERIFY2(outcome.ok, "producer lib must build clean");
         QCOMPARE(outcome.units.size(), size_t(1));
 
-        //Global tree, same reason as importedStructStubRebuildsFields.
+        //Local guarded tree, same reason as importedStructStubRebuildsFields.
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(outcome.units[0]);
 
         const SnField* pColor =
-            findMember(TheAST().Root()->Members(), NK_EnumDecl, "Color");
+            findMember(tree.Root()->Members(), NK_EnumDecl, "Color");
         QVERIFY2(pColor != nullptr, "Color stub must reach the consumer root");
         QVERIFY(pColor->ContainFlags(NF_Imported));
         const auto& color = static_cast<const SnEnumDecl&>(*pColor);
@@ -5010,7 +5015,7 @@ private slots:
             static_cast<int>(FA_Private));
 
         //Free-stub filter: the enum's methods stay owned by the enum.
-        QVERIFY2(findMember(TheAST().Root()->Members(), NK_Function, "rank")
+        QVERIFY2(findMember(tree.Root()->Members(), NK_Function, "rank")
             == nullptr, "enum method must not be promoted to a free stub");
     }
 
@@ -5036,17 +5041,19 @@ private slots:
         QVERIFY2(outcome.ok, "producer lib must build clean");
         QCOMPARE(outcome.units.size(), size_t(1));
 
-        //Global tree, same reason as importedStructStubRebuildsFields.
+        //Local guarded tree, same reason as
+        //importedStructStubRebuildsFields.
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(outcome.units[0]);
 
         const SnField* pBox =
-            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Box");
+            findMember(tree.Root()->Members(), NK_ClassDecl, "Box");
         QVERIFY2(pBox != nullptr, "Box stub must reach the consumer root");
         QVERIFY(pBox->ContainFlags(NF_Imported));
         const auto& box = static_cast<const SnClassDecl&>(*pBox);
@@ -5138,18 +5145,19 @@ private slots:
         QVERIFY2(loadedBox >= 0, "the forged row must survive the wire");
         QVERIFY(!loaded.classes[loadedBox].isTemplate);
 
-        //Stub rebuild over the loaded module (global tree, same reason
-        //as importedTemplateStubCarriesTypeParams).
+        //Stub rebuild over the loaded module (local guarded tree, same
+        //reason as importedTemplateStubCarriesTypeParams).
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(loaded);
 
         const SnField* pBox =
-            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Box");
+            findMember(tree.Root()->Members(), NK_ClassDecl, "Box");
         QVERIFY2(pBox != nullptr, "Box stub must reach the consumer root");
         const auto& box = static_cast<const SnClassDecl&>(*pBox);
         QVERIFY2(!box.IsGenericDeclaration(),
@@ -5236,13 +5244,14 @@ private slots:
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(loaded);
 
         const SnField* pPlain =
-            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Plain");
+            findMember(tree.Root()->Members(), NK_ClassDecl, "Plain");
         QVERIFY2(pPlain != nullptr, "Plain stub must reach the consumer root");
         const auto& plain = static_cast<const SnClassDecl&>(*pPlain);
         QVERIFY2(plain.IsGenericDeclaration(),
@@ -5339,13 +5348,14 @@ private slots:
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(loaded);
 
         const SnField* pBox =
-            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Box");
+            findMember(tree.Root()->Members(), NK_ClassDecl, "Box");
         QVERIFY2(pBox != nullptr, "Box stub must reach the consumer root");
         const auto& box = static_cast<const SnClassDecl&>(*pBox);
         QVERIFY2(box.IsGenericDeclaration(),
@@ -5390,6 +5400,19 @@ private slots:
     //contract predicate itself, shape by shape.
     void templateLeafContract_acceptsCanonicalShapes()
     {
+        //v0.16.29 (design §1.3): the hand-built leaves ask the mirror
+        //reverse lookups — the SnIdentifierExpr NodeKind ctor resolves
+        //its builtin through the current tree — and no builder is in
+        //scope in this slot, so it primes a local tree first (the
+        //refNoOpClassification priming shape, Task 3). The priming
+        //mirrors die at slot end; the slots after this one build real
+        //builders whose lifetime guards install their own mirror sets.
+        BuildParams primingParams;
+        MemLogger primingLogger;
+        BuildEnvironment primingEnv(primingParams, primingLogger);
+        SyntaxTree primingTree;
+        CurrentTreeGuard primingGuard(primingTree);
+        primingTree.BuildFromRuntime(primingEnv);
         CompiledModuleNodeLocation loc(std::string("t"));
         //Pre-bound builtin leaves (the SnIdentifierExpr NodeKind ctor).
         auto* pPrebound = new SnIdentifierExpr(NK_Int32, loc);

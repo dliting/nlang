@@ -1,0 +1,5 @@
+// Enum + int is arithmetic, not a widened enum operation.
+enum Color { Red, Green }
+int main() {
+    return Color.Red + 1;
+}

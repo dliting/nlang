@@ -149,10 +149,23 @@ bool ParseDepRow(const tinyxml2::XMLElement* dep,
 
 //Header half of ParseManifest: XML well-formedness, the root element
 //and its name/version attributes. Fills parsed.name/version.
-bool ParseManifestHeader(const tinyxml2::XMLDocument& doc,
-                         const tinyxml2::XMLElement* root, Manifest& parsed,
+bool ParseManifestHeader(const tinyxml2::XMLElement* root, Manifest& parsed,
                          std::string* error)
 {
+    //The header contract is "exactly the name/version attributes"
+    //(Manifest.h), so the attribute walk names anything else instead
+    //of letting it ride along unparsed.
+    for (const tinyxml2::XMLAttribute* attr = root->FirstAttribute();
+         attr != nullptr; attr = attr->Next())
+    {
+        const std::string attrName(attr->Name());
+        if (attrName != "name" && attrName != "version")
+        {
+            Fail(error, "unexpected attribute '" + attrName
+                + "' on <Manifest> (only name/version are legal)");
+            return false;
+        }
+    }
     const char* name = root->Attribute("name");
     if (!name)
     {
@@ -198,9 +211,10 @@ bool ParseManifest(std::string_view bytes, Manifest& out, std::string* error)
         return false;
     }
     Manifest parsed;
-    if (!ParseManifestHeader(doc, root, parsed, error))
+    if (!ParseManifestHeader(root, parsed, error))
         return false;
     std::set<std::string> seen;
+    bool sawDependencies = false;
     for (const tinyxml2::XMLElement* child = root->FirstChildElement();
          child != nullptr; child = child->NextSiblingElement())
     {
@@ -211,6 +225,12 @@ bool ParseManifest(std::string_view bytes, Manifest& out, std::string* error)
                 + "> in the manifest (only <Dependencies> is legal)");
             return false;
         }
+        if (sawDependencies)
+        {
+            Fail(error, "a second <Dependencies> block (one at most)");
+            return false;
+        }
+        sawDependencies = true;
         for (const tinyxml2::XMLElement* dep = child->FirstChildElement();
              dep != nullptr; dep = dep->NextSiblingElement())
         {

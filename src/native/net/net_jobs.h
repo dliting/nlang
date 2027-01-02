@@ -45,6 +45,19 @@ constexpr int kNetJobIcmp = 1;
 //path's cost.
 constexpr long long kJobParkSliceMs = 100;
 
+//The slice-capped park deadline shared by the resolve and the ping
+//wait (NetJobParkDeadline): every job wait parks in slices, not
+//straight to its deadline. A deadline-bounded wait that slept to its
+//whole budget would swallow it on one stolen ack: the ack byte can be
+//lost even after the registration — a co-waiter's drain on the shared
+//self-pipe can eat it between the wake write and this waiter's epoll
+//dequeue, and a level-triggered event does not survive drained bytes
+//(external review M9). The slice bounds that loss for both deadline
+//shapes; a healthy wake still arrives through the poller inside the
+//slice, so normal waits never pay it. A deadline below the slice end
+//still ends the wait there.
+long long NetJobParkDeadline(long long deadline, long long nowMs);
+
 struct NetJobRecord {
     int kind = 0;
     int owner = 0;           //requesting context id (ping re-entry adoption)
@@ -108,8 +121,18 @@ void NetFinishIcmp(NetExecState* st, int32_t jobId, int rttMs, int err,
 
 //Drains the self-pipe read end until would-block (ack bytes are hints;
 //the record under the mutex decides). Shared by the resolve wait
-//(net_jobs.cpp) and the ping wait (net_icmp.cpp).
-void NetDrainPipe(int readFd);
+//(net_jobs.cpp) and the ping wait (net_icmp.cpp). Returns the number of
+//bytes drained this round: the ping wait's missed-wake classifier reads
+//it — zero says no ack byte reached this waiter.
+int NetDrainPipe(int readFd);
+
+//The missed-wake classifier for the ping wait (v0.16.28 item B): true
+//when a waiter reached a done record with no ack byte this round and
+//its park ran to the deadline (deadline<=0 parks roll on slices — no
+//absolute anchor, so that arm counts coarsely; diagnostic only, no
+//assertion rides on it).
+bool PingWakeWasMissed(bool wokeByBytes, long long deadline,
+    long long nowMs);
 
 //The resolve natives behind net.n's connect path (registered by
 //net_native.cpp; blocking-channel call shape).

@@ -22,7 +22,7 @@ This page collects the language-level limitations visible to user programs, with
 
   Details: `string` targets cover whole values and element slots alike
   — string locals and fields, returns, concatenation, string
-  parameters (`f(arr)`), `io.print(arr)`, array subscripts
+  parameters (`f(arr)`), `io.printLine(arr)`, array subscripts
   (`string[] sa; sa[0] = arr`) and container stores (`List<string>`
   subscript and `.add`) — all via runtime toString coercion
   (`"[1, 2]"`); `==` / `!=` work only against another array or `null`.
@@ -96,15 +96,6 @@ This page collects the language-level limitations visible to user programs, with
 - **`super()` chains only to the direct parent**: there is no syntax for
   invoking a grandparent constructor directly; each ctor forwards to its
   immediate parent.
-
-- **First direct-init argument parsed as a type at top level**:
-  when the first argument of `Vec p(base.x);` / `Vec p(a<b);` starts with
-  an identifier followed by `.` or `<`, the parser reads the identifier
-  as a type (a qualified or generic name) and reports a clear syntax
-  error. Only the first argument is affected — call expressions
-  (`Vec p(f());`), subscripts (`Vec p(g[0]);`) and every later argument
-  parse fine, and function bodies are unaffected. Workaround: assignment
-  initialization, `Vec p = Vec(base.x);`.
 
 - **Nested user-generic lambda parameter annotations**: a typed
   entry accepts a primitive, a class name, a built-in generic
@@ -218,7 +209,7 @@ This page collects the language-level limitations visible to user programs, with
   host or main**: uncaught exceptions are contained in the failed
   context. Waiting sides observe the failure through `join`/`Future.get`
   (a rethrow of the original exception object); non-blocking observation
-  is available through `thread.isFailed`/`thread.failure` (see
+  is available through `thread.isFailed`/`thread.getFailure` (see
   [Probing a task's failure](../library/18-concurrency-classes/thread.md#probing-a-tasks-failure)).
   A failure nobody ever waited for or retrieved is not silently lost: at
   run end the VM prints one stderr line per such task (task id, exception

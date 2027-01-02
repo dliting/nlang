@@ -1,0 +1,3 @@
+class A { public virtual int f(int x){ return x; } }
+class B : A { public int f(int x){ return x+1; } }
+int main(){ return 0; }

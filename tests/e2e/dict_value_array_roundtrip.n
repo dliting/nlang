@@ -14,6 +14,6 @@ int main() {
     List<float[]> tmp = {};
     for (int i = 0; i < 3000; i = i + 1) { tmp.add(mk(i)); }   // GC pressure
     float s = d.get("a")[0] + d["b"][1]; // get + sugar read: 1.5+3.0
-    io.print(s.toString());
+    io.printLine(s.toString());
     return 0;
 }

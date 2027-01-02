@@ -6,5 +6,5 @@ int main() {
     d.clear();
     d.set(4, 40);
     d.set(5, 50);
-    return d.count();
+    return d.length();
 }

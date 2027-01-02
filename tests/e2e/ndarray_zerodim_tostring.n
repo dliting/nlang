@@ -10,7 +10,7 @@ int main() {
     if (a.toString() == "[[], [], []]" && b.toString() == "[]"
         && c.toString() == "[]" && d.toString() == "[[], []]")
         return 7;
-    io.print(a.toString());
-    io.print(d.toString());
+    io.printLine(a.toString());
+    io.printLine(d.toString());
     return 1;
 }

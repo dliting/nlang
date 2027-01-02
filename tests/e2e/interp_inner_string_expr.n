@@ -1,0 +1,6 @@
+// A double-quoted string inside ${...}.
+string f(string s) { return s; }
+int main() {
+    string s = "${f("ab")}";
+    return s.length();
+}

@@ -274,9 +274,16 @@ void VmExecutor::HostArrayGetCell(int32_t heapIdx, uint32_t index,
     if (index >= HostArrayLength(heapIdx))
         throw std::runtime_error("NLang VM: host array index out of bounds");
     //Heap layout fact: [1]=arrayTypeIdx (VmExecutorAlloc.cpp:75-110).
-    const auto& at = m_currModule->arrayTypes[
+    const auto& at = m_arrayTypeRows[
         static_cast<size_t>(slot[1])];
     const int cells = ArrayElemCells(at.elemKind);
+    if (m_arrResidency[static_cast<size_t>(heapIdx)] == 1) {
+        //v0.14.x device line: the watch window reads ride the same
+        //one-element transfer the subscripts use.
+        DeviceLoadElement(heapIdx, static_cast<int64_t>(index),
+            static_cast<int64_t>(cells) * kHeapCellBytes, outCell);
+        return;
+    }
     const size_t base =
         ArrayPayloadBase(slot) + static_cast<size_t>(index) * cells;
     std::memset(outCell, 0, kFrameSlotBytes);
@@ -292,9 +299,16 @@ void VmExecutor::HostArraySetCell(int32_t heapIdx, uint32_t index,
     if (index >= HostArrayLength(heapIdx))
         throw std::runtime_error(
             "NLang VM: host array set out of bounds");
-    const auto& at = m_currModule->arrayTypes[
+    const auto& at = m_arrayTypeRows[
         static_cast<size_t>(slot[1])];
     const int cells = ArrayElemCells(at.elemKind);
+    if (m_arrResidency[static_cast<size_t>(heapIdx)] == 1) {
+        //v0.14.x device line: watch writes ride the same one-element
+        //transfer the subscripts use.
+        DeviceStoreElement(heapIdx, static_cast<int64_t>(index),
+            static_cast<int64_t>(cells) * kHeapCellBytes, cell);
+        return;
+    }
     const size_t base =
         ArrayPayloadBase(slot) + static_cast<size_t>(index) * cells;
     std::memcpy(&slot[base], cell, sizeof(int32_t));
@@ -474,21 +488,6 @@ bool VmExecutor::HostFieldNameToIndex(int32_t heapIdx,
         }
     }
     return false;
-}
-
-std::string VmExecutor::HostClassName(int32_t heapIdx) const {
-    if (heapIdx < 0
-            || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        throw std::runtime_error(
-            "NLang VM: host class name on bad heap idx");
-    const auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
-    if (slot.empty() || m_slotKinds[static_cast<size_t>(heapIdx)] != RTK_Class)
-        throw std::runtime_error(
-            "NLang VM: host class name on non-class slot");
-    const uint16_t idx = static_cast<uint16_t>(slot[0]);
-    if (idx >= m_currModule->classes.size())
-        throw std::runtime_error("NLang VM: class idx out of range");
-    return m_currModule->classes[idx].name;
 }
 
 }  // namespace nlang

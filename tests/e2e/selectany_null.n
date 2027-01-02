@@ -9,6 +9,6 @@ int main() {
     arr[0] = f;
     arr[1] = null;
     int winner = Future.selectAny(arr);
-    io.print(winner);
+    io.printLine(winner);
     return 0;
 }

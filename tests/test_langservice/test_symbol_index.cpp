@@ -29,7 +29,7 @@ int g_failures = 0;
 //breakdown in TestLoadsRealStdLib). A surface change updates the constant
 //AND the breakdown comment; the printer turns any future drift into a
 //per-package diff instead of bare FAIL lines.
-constexpr std::size_t kStdlibSymbolPin = 446;
+constexpr std::size_t kStdlibSymbolPin = 647;
 
 static void PrintIndexShape(const SymbolIndex &index)
 {
@@ -47,12 +47,17 @@ static void PrintIndexShape(const SymbolIndex &index)
 static void TestLoadsRealStdLib() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
-    // 443 records: the free-function surface — io 22 (13 natives + 5
+    // 647 records (443 from the dev line plus the device line's delta, plus the v0.17.1-v0.17.5 exception fields): the free-function surface — io 22 (13 natives + 5
     // typed-reader wrappers + 4 Base64 codecs; the v11 park native and the
     // byte helpers moved from net, the monotonic clock moved to system in
     // v0.13.4), math 26 (the v0.13.12 CSPRNG byte surface randomBytes),
-    // fs 12 (the binary read pair readBytes/readFloats, plus the
-    // v0.13.12 writeBytes and modifiedTimeMs),
+    // fs 26 (the binary read pair readBytes/readFloats, the
+    // v0.13.12 writeBytes and modifiedTimeMs, the v0.16.30 lexical
+    // path family: join (now a .n body), basename, dirname, extension,
+    // normalize, isAbsolute, and the v0.16.30 native face: the
+    // attribute trio createdTimeMs/accessedTimeMs/isReadOnly, the
+    // operation trio copy/move/removeTree, listDirs, and the cwd
+    // native with the absolute composition),
     // thread 7 (the K3 materialized package plus the P2-2 failure
     // probes), tensor 200 (the v0.12.7 surface: broadcasting
     // elementwise with scalar arms, the view family
@@ -62,10 +67,11 @@ static void TestLoadsRealStdLib() {
     // the v0.13.7 vector-ops layer: neg, the reversed scalar arms,
     // axis max/min, gather, argmax/argmin, eq, oneHot, uniform, and
     // the activation additions reluGrad/tanh),
-    // net 18 (the script ping plus the internal _nowMs/_lastErrorText/
-    // _lastErrorCode/_throwNet/_ping/resolveList, the 4 _tcpResolve*
-    // natives that stay in the root, the internal _toBytes/_fromBytes,
-    // and the 5 _icmp* natives), net.tcp 16 (the _tcp* natives incl. the
+    // net 20 (the script ping and pingWakeOverruns plus the internal
+    // _nowMs/_lastErrorText/_lastErrorCode/_throwNet/_ping/
+    // _pingWakeOverruns/resolveList, the 4 _tcpResolve* natives that
+    // stay in the root, the internal _toBytes/_fromBytes, and the 5
+    // _icmp* natives), net.tcp 16 (the _tcp* natives incl. the
     // option setters), net.udp 20 (the _udp* natives), system 2 (the
     // wall and monotonic clocks), url 4 (the percent and form codecs),
     // gzip 4 (the compress/decompress wrappers and the
@@ -112,6 +118,11 @@ static void TestLoadsRealStdLib() {
     // tensor.kernel (the kernel primitives' home module, the root keeps
     // 25) — a pure rename there, no record gained or lost. The pin moves
     // 439 -> 443 with only the four http helpers.
+    //The v0.14.25 device-line merge adds the tensor surface's four
+    //modules (root 26, tensor.kernel 253, tensor.index 84 and
+    //tensor.device 20 = 383 records, +183 over the 200 above) and two
+    //net natives (SocketException's named error-code readers
+    //_errAddrInUse/_errHostNotFound), moving the pin 443 -> 628.
     if (index.size() != kStdlibSymbolPin)
         PrintIndexShape(index);
     CHECK(index.size() == kStdlibSymbolPin);
@@ -120,7 +131,7 @@ static void TestLoadsRealStdLib() {
 static void TestResolvePrint() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
-    const SymbolInfo* s = index.Resolve("io", "print");
+    const SymbolInfo* s = index.Resolve("io", "printLine");
     CHECK(s != nullptr);
     if (!s) return;
     CHECK(s->returnType == "void");
@@ -164,7 +175,7 @@ static void TestCompletion() {
     index.LoadLibraryDir(STDLIB_DIR);
 
     const auto fsSyms = index.CompletePackage("fs");
-    CHECK(fsSyms.size() == 12);
+    CHECK(fsSyms.size() == 26);
 
     //Packages() lists every package with at least one record. Since
     //spec D-2 the scanner also records top-level type headers, so the
@@ -187,7 +198,7 @@ static void TestCompletion() {
     //got their own module), and the tensor split adds tensor.kernel (the
     //kernel primitives' home module).
     const auto namespaces = index.Packages();
-    CHECK(namespaces.size() == 43);
+    CHECK(namespaces.size() == 45);
     CHECK(namespaces[0] == "concurrent");
     CHECK(namespaces[1] == "containers");
     CHECK(namespaces[2] == "fs");
@@ -216,21 +227,23 @@ static void TestCompletion() {
     CHECK(namespaces[25] == "regex.vm");
     CHECK(namespaces[26] == "system");
     CHECK(namespaces[27] == "tensor");
-    CHECK(namespaces[28] == "tensor.kernel");
-    CHECK(namespaces[29] == "thread");
-    CHECK(namespaces[30] == "url");
-    CHECK(namespaces[31] == "web");
-    CHECK(namespaces[32] == "web.app");
-    CHECK(namespaces[33] == "web.form");
-    CHECK(namespaces[34] == "web.form.body");
-    CHECK(namespaces[35] == "web.form.multipart");
-    CHECK(namespaces[36] == "web.media_type");
-    CHECK(namespaces[37] == "web.multipart_scan");
-    CHECK(namespaces[38] == "web.pattern");
-    CHECK(namespaces[39] == "web.router");
-    CHECK(namespaces[40] == "web.session");
-    CHECK(namespaces[41] == "web.sse");
-    CHECK(namespaces[42] == "web.static");
+    CHECK(namespaces[28] == "tensor.device");
+    CHECK(namespaces[29] == "tensor.index");
+    CHECK(namespaces[30] == "tensor.kernel");
+    CHECK(namespaces[31] == "thread");
+    CHECK(namespaces[32] == "url");
+    CHECK(namespaces[33] == "web");
+    CHECK(namespaces[34] == "web.app");
+    CHECK(namespaces[35] == "web.form");
+    CHECK(namespaces[36] == "web.form.body");
+    CHECK(namespaces[37] == "web.form.multipart");
+    CHECK(namespaces[38] == "web.media_type");
+    CHECK(namespaces[39] == "web.multipart_scan");
+    CHECK(namespaces[40] == "web.pattern");
+    CHECK(namespaces[41] == "web.router");
+    CHECK(namespaces[42] == "web.session");
+    CHECK(namespaces[43] == "web.sse");
+    CHECK(namespaces[44] == "web.static");
 
     //The materialized thread package indexes like any stdlib package.
     const SymbolInfo* spawn = index.Resolve("thread", "spawn");
@@ -438,7 +451,7 @@ static void TestTypeKinds() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
 
-    const SymbolInfo* print = index.Resolve("io", "print");
+    const SymbolInfo* print = index.Resolve("io", "printLine");
     CHECK(print != nullptr);
     if (print) {
         CHECK(print->returnKind == TypeKind::Void);
@@ -468,15 +481,25 @@ static void TestTypeKinds() {
 static void TestClear() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
+    //The v0.14.25 device-line merge adds the tensor surface's four
+    //modules (root 26, tensor.kernel 253, tensor.index 84 and
+    //tensor.device 20 = 383 records, +183 over the 200 above) and two
+    //net natives (SocketException's named error-code readers
+    //_errAddrInUse/_errHostNotFound), moving the pin 443 -> 628.
     if (index.size() != kStdlibSymbolPin)
         PrintIndexShape(index);
     CHECK(index.size() == kStdlibSymbolPin);
     index.Clear();
     CHECK(index.size() == 0);
-    CHECK(index.Resolve("io", "print") == nullptr);
+    CHECK(index.Resolve("io", "printLine") == nullptr);
     CHECK(index.Packages().empty());
     //Loaded-file markers were dropped too: the same dir re-indexes fully.
     index.LoadLibraryDir(STDLIB_DIR);
+    //The v0.14.25 device-line merge adds the tensor surface's four
+    //modules (root 26, tensor.kernel 253, tensor.index 84 and
+    //tensor.device 20 = 383 records, +183 over the 200 above) and two
+    //net natives (SocketException's named error-code readers
+    //_errAddrInUse/_errHostNotFound), moving the pin 443 -> 628.
     if (index.size() != kStdlibSymbolPin)
         PrintIndexShape(index);
     CHECK(index.size() == kStdlibSymbolPin);
@@ -580,8 +603,9 @@ static void TestResolveDottedPackage() {
     // package "gfx.color", name "draw"). This pins the documented
     // LoadFileOnce(path, package) contract: the CALLER supplies the
     // dotted package, and under a matched root the bare file stem is
-    // not the package. (The compiler's LoadLibrarySource derives that
-    // package through SymbolIndex::PackageUnderRoot.)
+    // not the package. (No in-tree caller feeds a dotted package yet;
+    // the compiler's LoadLibrarySource forwards the raw matched root
+    // today.)
     fs::path tmp = nlang::test::ScratchDir("nlang_ls_dotted");
     fs::remove_all(tmp);
     fs::create_directories(tmp / "gfx");

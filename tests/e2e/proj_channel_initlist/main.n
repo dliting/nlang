@@ -9,6 +9,6 @@ int main()
     Boxchan b = Boxchan();
     int r = b.poke();
     if (r != 7) { return 9; }
-    io.print(r);
+    io.printLine(r);
     return 0;
 }

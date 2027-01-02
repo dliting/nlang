@@ -82,6 +82,14 @@ bool ExprResolveAccessor::IsNonClassToStringReceiver(SnMemberExpr &snMember)
 	if (!isNonClassToString && pOuterField
 		&& pOuterField->Kind() == NK_EnumMember)
 		isNonClassToString = true;
+	//Struct via m_pContext or the receiver field: the default field
+	//render is the struct protocol's toString.
+	if (!isNonClassToString && m_pContext
+		&& m_pContext->Kind() == NK_StructDecl)
+		isNonClassToString = true;
+	if (!isNonClassToString && pOuterField
+		&& pOuterField->Kind() == NK_StructDecl)
+		isNonClassToString = true;
 	//Scalar via m_pContext (int x; x.toString(), 42.toString()).
 	//0.7.5: registry-driven — bool (and the P4-P6 kinds) stringify
 	//through the same OP_Prim_to_str path as int/float.

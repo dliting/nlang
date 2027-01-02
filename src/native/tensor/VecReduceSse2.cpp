@@ -29,10 +29,12 @@ void SumF32Sse2(const float* cells, int64_t count, double* out) {
     __m128d acc1 = _mm_setzero_pd();
     int64_t i = 0;
     for (; i + 4 <= count; i += 4) {
-        acc0 = _mm_add_pd(acc0,
-            _mm_cvtps_pd(_mm_loadu_ps(cells + i)));
-        acc1 = _mm_add_pd(acc1,
-            _mm_cvtps_pd(_mm_loadu_ps(cells + i + 2)));
+        //One in-bounds load per group; the high pair widens from the
+        //same register (the HorizontalSumPs idiom above) -- a second
+        //loadu at i+2 would read two f32 lanes past the group.
+        const __m128 v = _mm_loadu_ps(cells + i);
+        acc0 = _mm_add_pd(acc0, _mm_cvtps_pd(v));
+        acc1 = _mm_add_pd(acc1, _mm_cvtps_pd(_mm_movehl_ps(v, v)));
     }
     double sum = HorizontalSum(acc0) + HorizontalSum(acc1);
     for (; i < count; ++i) {
@@ -191,10 +193,12 @@ void MinF64Sse2(const double* cells, int64_t count, double* out) {
 void AddIntoF64FromF32Sse2(double* acc, const float* row, int64_t count) {
     int64_t i = 0;
     for (; i + 4 <= count; i += 4) {
+        //Same movehl idiom as SumF32Sse2: one in-bounds row load.
+        const __m128 v = _mm_loadu_ps(row + i);
         const __m128d lo = _mm_add_pd(_mm_loadu_pd(acc + i),
-            _mm_cvtps_pd(_mm_loadu_ps(row + i)));
+            _mm_cvtps_pd(v));
         const __m128d hi = _mm_add_pd(_mm_loadu_pd(acc + i + 2),
-            _mm_cvtps_pd(_mm_loadu_ps(row + i + 2)));
+            _mm_cvtps_pd(_mm_movehl_ps(v, v)));
         _mm_storeu_pd(acc + i, lo);
         _mm_storeu_pd(acc + i + 2, hi);
     }

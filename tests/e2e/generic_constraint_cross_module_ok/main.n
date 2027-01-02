@@ -8,7 +8,7 @@
 import lib;
 
 class K implements lib.I<int> {
-    public string tag() { return "k"; }
+    public override string tag() { return "k"; }
 }
 
 int main() {

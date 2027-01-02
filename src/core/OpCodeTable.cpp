@@ -139,6 +139,8 @@ static const char* s_OpCodeNames[] = {
     "defer_block_exit",
     "defer_done",
     "filter_result",
+    "is_type",
+    "call_method_sig",
 };
 
 const char* OpCodeName(OpCode op) {

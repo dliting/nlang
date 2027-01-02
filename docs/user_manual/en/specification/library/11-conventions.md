@@ -101,6 +101,7 @@ class and function values also answer `toString()` as a method:
 | `Set` | `[e1, e2, ...]` — elements rendered by the rules below, in insertion order (§12.3) |
 | array | `[...]`, nested per dimension (§4.10, §5.3) |
 | enumeration | the member name (§4.6) |
+| struct | `Name{field=value, ...}` (§4.7.7) |
 | function value | `func name` or `method name` (§7.4) |
 | `Object` holding a boxed value | the value rendered as its type (§4.11) |
 
@@ -110,8 +111,7 @@ Inside a container rendering:
   carriage return and tab escaped as `\\`, `\"`, `\n`, `\r` and
   `\t`;
 - a `null` element appears as `<null>`;
-- a `struct` element appears as `<struct>` (structs carry no
-  `toString`, §4.7);
+- a `struct` element renders as `Name{field=value, ...}` (§4.7.7);
 - a nested container, array, boxed value or function value renders
   by its own rules.
 

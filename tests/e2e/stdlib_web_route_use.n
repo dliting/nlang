@@ -190,7 +190,7 @@ int wantOffline(web.app.App app, string method, string path, int status, string 
     req.method = method;
     http.HttpResponse res = app.handle(req);
     if (res.statusCode != status || res.bodyText() != body) {
-        io.print(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
+        io.printLine(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
             + " with body " + res.bodyText() + ", want " + status.toString() + " with body " + body);
         return 1;
     }
@@ -205,7 +205,7 @@ int wantOfflineHas(web.app.App app, string method, string path, int status, stri
     req.method = method;
     http.HttpResponse res = app.handle(req);
     if (res.statusCode != status || !res.bodyText().contains(phrase)) {
-        io.print(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
+        io.printLine(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
             + " with body " + res.bodyText() + ", want " + status.toString()
             + " with a body containing " + phrase);
         return 1;
@@ -215,7 +215,7 @@ int wantOfflineHas(web.app.App app, string method, string path, int status, stri
 
 int wantMark(string what, string expected) {
     if (Trace.log != expected) {
-        io.print(what + ": the mark string says [" + Trace.log + "], want [" + expected + "]");
+        io.printLine(what + ": the mark string says [" + Trace.log + "], want [" + expected + "]");
         return 1;
     }
     return 0;
@@ -231,7 +231,7 @@ int main() {
     if (legTailNextSilent() != 0) { bad = bad + 1; }
     if (legMountPointMiddlewareRuns() != 0) { bad = bad + 1; }
     if (legChainShortIsMissForCaller() != 0) { bad = bad + 1; }
-    if (bad == 0) { io.print("ok"); }
+    if (bad == 0) { io.printLine("ok"); }
     return bad;
 }
 

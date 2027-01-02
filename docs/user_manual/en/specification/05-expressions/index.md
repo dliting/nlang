@@ -92,6 +92,15 @@ by content (§4.3), for `bool`, for enumerations by value, and for
 class, interface and `Object` references by identity (§4.8, §4.9,
 §4.11).
 
+`expr is T` tests whether the value has type `T` and yields `bool`.
+The test never converts and never throws. A value type matches only
+its own type — `int` is not `long`, an enum is not another enum, and
+a struct is not another struct. A reference value matches its class,
+any ancestor class, every interface its class implements, and an array
+type with the same element type and rank; `null` matches nothing.
+`!` composes with the result: `!(x is T)`. A type parameter cannot be
+the operand or the target of `is` in this language level.
+
 The unary `-` and `+` are defined for every numeric type, and the
 result has the operand's type; `-` on an unsigned integer wraps
 (§4.2). The unary `!` takes a `bool` operand (§5.1).
@@ -122,21 +131,23 @@ The conversion of a value to `string` renders it as text:
 - an enumeration: the name of the member carrying the value
   (§4.6).
 
-A class, array or function value renders through its `toString`
+A class, struct, array or function value renders through its `toString`
 (§4.11.2).
 
 ## 5.4 String Interpolation
 
-A string literal may contain `${name}`, where `name` is an
-identifier: each occurrence stands for the string rendering of
-the value that `name` denotes. The name resolves as an unqualified name
-(chapter 3) and renders as in §5.3; an interpolated literal means
-the same as the concatenation of its parts, evaluated left to
-right (§5.1).
+A string literal may contain `${expression}`: each occurrence stands
+for the string rendering of the expression's value. The expression
+is resolved in the enclosing scope and renders as in §5.3; an
+interpolated literal means the same as the concatenation of its
+parts, evaluated left to right (§5.1).
 
-Only an unqualified identifier is allowed between `${` and `}`. Any other
-form — an expression, a qualified name, a member access — is a
-compile-time error.
+The expression may be a member access, a call, an arithmetic or
+comparison expression, or a generic call. It is parsed as an ordinary
+expression; a named argument, an `out` argument or an initializer is
+rejected. String and char literals, comments and nested interpolation
+are supported inside `${...}`.
+first.
 
 ## 5.5 Cast Expressions
 
@@ -228,24 +239,44 @@ a catchable run-time error (§4.8, chapter 8).
 
 An array subscript `a[i1, i2, ..., ik]` carries exactly as many
 indices as the array's rank — a different count is a compile-time
-error — and each index is an integer expression. An index outside
-`0` to one less than the length of its dimension is a catchable
-run-time error, on a read and on a write alike (chapter 8). A
+error — and each index is an integer expression. Each index is
+valid from `-len` to one less than the length of its dimension,
+where `len` is that dimension's length: a negative index counts
+from the end, so `a[-1]` is the last element and `a[-len]` the
+first. An index outside this range is a catchable run-time error,
+on a read and on a write alike (chapter 8). The same law governs
+every subscript position of the language — a string subscript (§17.1),
+`List` `get`/`set` (§12), the scalar axes of a slice subscript
+(§4.10.9) — while indices that are data rather than positions
+(gather/scatter index arrays, `List.removeAt`, `charAt`,
+`substring`, a tensor function's `axis` argument) do not wrap. A
 subscript read yields the stored element; for an element of struct
 type it yields a copy (§4.10). A subscript write stores a value
-assignable to the element type (§4.4).
+assignable to the element type (§4.4). When the array is
+device-resident (§18.7), the access transfers that single element
+across the device boundary — a transparent element read or write.
+
+A subscript is a location read only over a value that has a subscript
+surface: an array, a `string`, a `List` or a `Dict`. Using a scalar,
+struct, class or enum value as the base is a compile-time error
+(`subscript requires an array, string, List or Dict base`).
 
 A string subscript `s[i]` reads the byte at byte offset `i` as a
-`ubyte`; the index must be an integer expression, and an
-out-of-range index is a catchable run-time error (chapter 8). A
+`ubyte`; the index must be an integer expression, and a negative
+offset counts from the end of the byte sequence, so `s[-1]` is
+the last byte. An index outside `-len` to `len - 1` (in bytes) is
+a catchable run-time error (chapter 8). A
 string subscript is read-only: writing through it is a
 compile-time error (§4.3). Code-point access is the `charAt`
 method (§17.2).
 
 The subscript of a `List` or `Dict` is sugar over its `get` and
 `set` methods (§12): `li[i]` reads and writes the element
-at position `i` with the same bounds error, and `d[k]` reads and
-writes the value stored under key `k` — reading a key the map
+at position `i` with the same negative-index law and bounds error
+as an array subscript, and `d[k]` reads and writes the value
+stored under key `k` — a key is an ordinary value: a negative key
+is simply a key, and the subscript-position rules do not apply to
+it. Reading a key the map
 does not hold is a catchable run-time error (§4.12, chapter 8).
 
 ### Member access

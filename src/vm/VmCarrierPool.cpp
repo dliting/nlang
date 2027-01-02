@@ -8,6 +8,8 @@
     启停与错误汇合。
 ---*/
 #include "VmExecutor.h"
+#include <exception>   //std::current_exception (GCC 13.3 stopped
+                       //leaking it in transitively)
 
 namespace nlang {
 

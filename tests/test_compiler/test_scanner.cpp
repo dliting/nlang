@@ -34,8 +34,9 @@ struct TokenPos {
 };
 
 //Runs one compiler-mode scan. Fixtures use only keyword/number/punctuation
-//tokens: identifier tokens allocate a heap string the wrapper cannot hand
-//back, and this helper has no way to free it.
+//tokens. (The NextToken wrapper frees the four string-carrying token types'
+//heap spellings itself — v0.16.27 — but fixtures avoid identifiers anyway
+//so the token triple stays spelled out below.)
 static std::vector<TokenPos> ScanAll(const char* zInput) {
     nlang::ScriptScanner scanner(nlang::ScriptScanner::CT_Compiler);
     scanner.OpenString(zInput);

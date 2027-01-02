@@ -84,7 +84,7 @@ class HttpBodyReader implements HttpBodySource {
     // Copies the next body bytes into buf; returns the count, or -1 once the
     // body has ended. timeoutMs <= 0 falls back to the constructor budget
     // (D7), so net's raw "<=0 = forever" spelling never leaks through here.
-    public int read(byte[] buf, int timeoutMs = 0) {
+    public override int read(byte[] buf, int timeoutMs = 0) {
         if (m_closed || m_done) { return -1; }
         if (buf.length() == 0) { return 0; }
         if (timeoutMs <= 0) { timeoutMs = m_timeoutMs; }
@@ -140,7 +140,7 @@ class HttpBodyReader implements HttpBodySource {
     // the buffer — so no window staging and no byte-by-byte list copy stand
     // between the socket and the result. Throws HttpException(413) past
     // maxBodyBytes (D5).
-    public byte[] readAll() {
+    public override byte[] readAll() {
         int initial = READALL_WINDOW;
         if (m_mode == HttpParser.MODE_LENGTH && m_remaining > initial) {
             long cap = m_remaining;
@@ -172,14 +172,14 @@ class HttpBodyReader implements HttpBodySource {
         return exact;
     }
 
-    public string bodyText() {
+    public override string bodyText() {
         return io.fromBytes(this.readAll());
     }
 
     // Closing an unexhausted body is a cancellation: the connection cannot be
     // reused (unread body bytes would be mistaken for the next response), so
     // releaseIfClient() closes it instead of pooling it.
-    public void close() {
+    public override void close() {
         m_closed = true;
         this.releaseIfClient();
     }
@@ -187,7 +187,7 @@ class HttpBodyReader implements HttpBodySource {
     // Consumes whatever is left of the body so the connection can be reused;
     // false when the remainder exceeded maxBytes (the caller must then close
     // the connection — the server's drain cap, D5).
-    public bool drain(int maxBytes) {
+    public override bool drain(int maxBytes) {
         byte[] tmp = byte[DRAIN_WINDOW];
         int total = 0;
         while (true) {

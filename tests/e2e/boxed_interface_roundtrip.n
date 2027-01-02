@@ -15,7 +15,7 @@ interface Other {
     string Bye();
 }
 class En implements Greeter {
-    public string Hello() { return "hi"; }
+    public override string Hello() { return "hi"; }
 }
 int Twice(int v) {
     return v * 2;
@@ -47,6 +47,6 @@ int main() {
     }
     Object n = null;
     Greeter ng = n as Greeter;  //null passes — no membership to check
-    io.print("iface-ok");
+    io.printLine("iface-ok");
     return acc;
 }

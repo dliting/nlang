@@ -17,7 +17,7 @@ class Sub : Base {
     public int hits;
     public int kindHits;
     public Sub() { hits = 0; kindHits = 0; }
-    public R pick<R>(R x) {
+    public override R pick<R>(R x) {
         hits = hits + 1;
         if (typeName(R) == "int") { kindHits = kindHits + 1; }
         return x;

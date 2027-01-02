@@ -44,6 +44,17 @@ def make_tree(root, packages, missing=()):
         path.parent.mkdir(parents=True)
         path.write_text('stub', encoding='utf-8')
         tools[tool] = str(path)
+    #v0.16.29: the build root now derives from the loader-order native
+    #locator (design §2.3), which anchors on a dir that judges an
+    #artifact — this is a build-root layout, so it plants one fresh
+    #native module, written LAST like the packages (no pin: the native
+    #arm judges it against real or repo-local native sources, and the
+    #fixture philosophy here is fresh-by-write-order; src/native is
+    #empty locally, so the package half below is what judges).
+    native_cfg = root / 'native' / 'Release'
+    native_cfg.mkdir(parents=True)
+    (native_cfg / runner.NATIVE_ARTIFACT_PATTERN.replace(
+        '*', 'net')).write_text('stub', encoding='utf-8')
     (root / 'stdlib').mkdir(exist_ok=True)
     for domain in packages:
         (root / 'stdlib' / f'{domain}.nproj').write_text(

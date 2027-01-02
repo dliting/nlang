@@ -8,7 +8,7 @@ interface Comparable<T> {
     public bool less(T other);
 }
 class Doc implements Comparable<string> {
-    public bool less(string other) { return false; }
+    public override bool less(string other) { return false; }
 }
 class Fb<T: Comparable<T>> {
     public T f;

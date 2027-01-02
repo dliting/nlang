@@ -24,7 +24,7 @@ int main() {
     func<void, Ctx> g = named.get("g");
     g(c);
     if (c.log != "[alpha][beta][gamma]") { return 8; }
-    if (hooks.length() != 2 || named.count() != 1) { return 9; }
-    io.print(c.log);
+    if (hooks.length() != 2 || named.length() != 1) { return 9; }
+    io.printLine(c.log);
     return 0;
 }

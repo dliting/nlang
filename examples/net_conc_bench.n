@@ -82,10 +82,10 @@ int main() {
     long dt = system.monoMs() - t0;
     listener.close();
     thread.join(acceptor);
-    io.print("1000 connections, " + ok.toString() + " echoed, "
+    io.printLine("1000 connections, " + ok.toString() + " echoed, "
         + dt.toString() + " ms, " + (1000000 / (dt + 1)).toString()
         + " msg/s\n");
     if (ok != 1000) { return 1; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
