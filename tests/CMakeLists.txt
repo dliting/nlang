@@ -299,6 +299,31 @@ target_compile_definitions(test_contract_summary
 )
 add_test(NAME contract_summary_tests COMMAND test_contract_summary)
 
+# Subscript over a type-less base (v0.16.21 crash guard): the file landed
+# with the guard but never got a ctest entry, so the regression net ran
+# nowhere. It resolves real sources in-process through ModuleBuilder, so
+# it gets the stdlib dir like the other builder-driven tests.
+add_executable(test_subscript_unresolved_base
+    test_compiler/test_subscript_unresolved_base.cpp
+)
+target_include_directories(test_subscript_unresolved_base
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/compiler
+)
+target_link_libraries(test_subscript_unresolved_base
+    PRIVATE
+        nlang_compiler
+        nlang_runtime
+        nlang_core
+)
+nlang_stdlib_test(test_subscript_unresolved_base)
+target_compile_definitions(test_subscript_unresolved_base
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+add_test(NAME subscript_unresolved_base_tests
+    COMMAND test_subscript_unresolved_base)
+
 # NativeHost ABI unit tests: mock host verifies the C ABI function table and
 # the header-only C++ wrappers. No VM/shared library needed.
 add_executable(test_native_abi

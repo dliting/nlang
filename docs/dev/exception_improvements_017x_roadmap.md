@@ -32,12 +32,13 @@
 | 0.17.3 | 结构化任务域：默认结构化spawn、子任务寿命、域退出join/取消、显式detach、根域收口 | 0.17.2 |
 | 0.17.4 | 多失败聚合与清理抑制：`ExceptionGroup`、任务域多失败、defer/finally/filter的suppressed | 0.17.3 |
 | 0.17.5 | 异步因果回溯：等待/join/域退出链进入异常回溯与调试器 | 0.17.3 |
-| 0.17.6 | 错误码、类别、上下文与目录：运行时与验证诊断统一，链式匹配 | 0.17.5 |
-| 0.17.7 | 推断抛出摘要：每函数may-throw进入index/IDE/文档，不做checked类型 | 0.17.6 |
-| 0.17.8 | `Option`/`Result`标准库：类型与`tryGet`/`tryParse`/`tryCompile` | 0.17.6 |
-| 0.17.9 | `?`/`try`传播表达式 | 0.17.8 |
-| 0.17.10 | 嵌入/FFI C错误ABI：status/error句柄，native/host不依赖跨语言C++异常 | 0.17.6 |
-| 0.17.11 | 收口与逐项裁决：sealed/穷尽catch、panic/fatal、using/AutoCloseable、T2全套 | 0.17.1–0.17.10 |
+| 0.17.6 | 并入master线：验证v0.16.31至v0.16.35、npkg、张量设备线与门禁自动化；不新增异常功能 | 0.17.5 |
+| 0.17.7 | 错误码、类别、上下文与目录：运行时与验证诊断统一，链式匹配 | 0.17.6 |
+| 0.17.8 | 推断抛出摘要：每函数may-throw进入index/IDE/文档，不做checked类型 | 0.17.7 |
+| 0.17.9 | `Option`/`Result`标准库：类型与`tryGet`/`tryParse`/`tryCompile` | 0.17.8 |
+| 0.17.10 | `?`/`try`传播表达式 | 0.17.9 |
+| 0.17.11 | 嵌入/FFI C错误ABI：status/error句柄，native/host不依赖跨语言C++异常 | 0.17.10 |
+| 0.17.12 | 收口与逐项裁决：sealed/穷尽catch、panic/fatal、using/AutoCloseable、T2全套 | 0.17.1–0.17.11 |
 
 ## 每版完成定义
 
@@ -58,3 +59,5 @@ C：代数效应/effect handlers统一异常/取消/异步/defer，以及可恢�
 ## 详细设计索引
 
 各版设计、计划与验证记录在立项时建立，链接追加于此。当前已有：[v0.17.1取消根与协作取消基础](exception_improvements_0171_design.md)、[v0.13.23异常面冻结设计](exception_improvements_v01323_design.md)、[并发设计](concurrency_design.md)、[异常规范](../../user_manual/zh/specification/08-exceptions/index.md)。
+| 0.17.12 | 收口与逐项裁决：sealed/穷尽catch、panic/fatal、using/AutoCloseable、T2全套 | 0.17.1–0.17.11 |
+

@@ -327,6 +327,18 @@ bool ExprResolveAccessor::RejectTypeLessBase(SnSubscriptExpr &sn,
 {
 	if (pBaseType)
 		return false;
+	//v0.17.6: two shapes reach here. A cleanly resolved expression with
+	//a null value type is a void result (the null-means-void
+	//convention) — name it the way the member family does. A base left
+	//untyped by an earlier error keeps the base-kind wording, because
+	//the reader asked for a subscript, not for a void result.
+	if (sn.Array()->IsResolved() && !m_Env.HasError())
+	{
+		m_Env.Log(CLL_Error, sn.Location(),
+			"cannot subscript the result of void function \"%s\".",
+			sn.Array()->ToString().c_str());
+		return true;
+	}
 	m_Env.Log(CLL_Error, sn.Location(),
 		"subscript requires an array, string, List or Dict base, "
 		"got \"null\".");

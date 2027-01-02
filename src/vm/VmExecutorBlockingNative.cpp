@@ -293,10 +293,14 @@ int VmExecutor::NativeParkForIo(NativeHost* self, int fd, unsigned events,
     //and answer 1 so the native retries its syscall.
     if (ctx && ctx->ioParkArmed) {
         ctx->ioParkArmed = false;
+        ctx->ioResumePending = false;
         return 1;
     }
     if (!ctx)
         return 0;                        //embed path: nothing to park
+    //v0.17.2: a stale resume flag would make a later cancel look like a
+    //pending resume; clear it on every first entry.
+    ctx->ioResumePending = false;
     //First entry: a park needs a carrier to release (same gate as the
     //intrinsic RequestPark path; throws before any state mutation —
     //the complete-or-park invariant).

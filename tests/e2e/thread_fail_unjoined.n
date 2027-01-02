@@ -1,4 +1,5 @@
-//v0.17.3: a spawned task that fails with nobody joining is adopted by\n//its task domain — main itself fails with the child's exception (101).\n//The old separate run-end report no longer applies to structured children.
+//v0.17.3: a spawned task that fails with nobody joining is adopted by
+//its task domain — main itself fails with the child's exception (101).
 //the run-end report names the task, the exception and its message
 //(Python's "Task exception was never retrieved" analogue). Main sleeps
 //so the task has failed before the run tears down.

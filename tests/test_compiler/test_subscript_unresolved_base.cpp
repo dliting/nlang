@@ -156,11 +156,26 @@ static void TestTypedSubscriptStillResolves() {
     CHECK(outcome.errors.empty());
 }
 
+//A cleanly resolved void call as the base is a different shape from an
+//error-unresolved base: the expression resolved, its value type is null
+//by the null-means-void convention, and the diagnostic names that shape
+//(v0.17.6, carried from the dev line's wording split) instead of
+//reporting a missing type.
+static void TestVoidResultSubscriptWording() {
+    ResolveOutcome outcome = ResolveOne("void_base.n",
+        "void emit() { }\n"
+        "int main() { return emit()[0]; }\n");
+    CHECK(containsError(outcome.errors,
+        "cannot subscript the result of void function"));
+    CHECK(!outcome.built);
+}
+
 int main() {
     Runtime::StaticInit();
     TypeCastInfo::StaticInit();   //cast table (0.7.5: no longer inside Runtime::StaticInit)
     TestSubscriptOverUntypedBase();
     TestTypedSubscriptStillResolves();
+    TestVoidResultSubscriptWording();
     if (g_failures > 0) {
         std::printf("%d failure(s)\n", g_failures);
         return 1;
