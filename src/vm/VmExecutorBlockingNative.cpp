@@ -289,18 +289,17 @@ int VmExecutor::NativeParkForIo(NativeHost* self, int fd, unsigned events,
         ctx->ioAbortedForCancel = true;
         return 2;
     }
-    //Re-entry after wake: WakeForIo armed this context; clear the flag
-    //and answer 1 so the native retries its syscall.
+    //Re-entry after wake answers 1 so the native retries its syscall.
+    //v0.17.2: clear a stale resume flag on every non-cancel entry — it
+    //would make a later cancel look like a pending resume.
+    if (ctx)
+        ctx->ioResumePending = false;
     if (ctx && ctx->ioParkArmed) {
         ctx->ioParkArmed = false;
-        ctx->ioResumePending = false;
         return 1;
     }
     if (!ctx)
         return 0;                        //embed path: nothing to park
-    //v0.17.2: a stale resume flag would make a later cancel look like a
-    //pending resume; clear it on every first entry.
-    ctx->ioResumePending = false;
     //First entry: a park needs a carrier to release (same gate as the
     //intrinsic RequestPark path; throws before any state mutation —
     //the complete-or-park invariant).
